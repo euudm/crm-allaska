@@ -102,10 +102,11 @@
 
       <!-- Operação numa linha: qual leva olhar, estado do Kaptar/vigia, Começar leva e PARAR TUDO -->
       <section id="ops">
-        <label class="ops-leva">
+        <div class="ops-leva" id="leva-drop">
           <span>Leva</span>
-          <select id="leva-sel" title="Mostrar só os leads de uma leva de disparo"></select>
-        </label>
+          <button type="button" id="leva-btn" class="leva-btn" title="Mostrar só os leads de uma leva de disparo"></button>
+          <div class="leva-menu hidden" id="leva-menu"></div>
+        </div>
         <div class="ops-estado" id="ops-estado"></div>
         <div class="ops-acoes">
           <button type="button" id="btn-comecar" class="btn-comecar" title="Dispara uma leva pela automação do Kaptar">▶ Começar leva</button>

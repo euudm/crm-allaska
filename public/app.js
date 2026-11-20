@@ -448,20 +448,53 @@ function escolherLeva(id) {
   renderLevas(); render();
 }
 
-// Seletor de leva. Só reescreve as opções quando mudam (senão fecharia a lista aberta no meio do clique).
+// Seletor de leva: botão + lista própria em colunas (o select nativo não deixa organizar a lista aberta).
+// Só reescreve quando muda, pra não piscar com a lista aberta.
 let assinaturaLevas = '';
 function renderLevas() {
   const esperandoNa = (l) => cards.filter(c => l.tels.includes(telDig(c.telefone)) && grupoDo(c) === 'voce').length;
   const total = levas.reduce((s, l) => s + l.chamados, 0);
-  const html = `<option value="todas">Todas as levas (${levas.length} em 7 dias, ${total} chamados)</option>` + levas.map(l => {
-    const esp = esperandoNa(l);
-    const hora = new Date(l.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    const dia = new Date(l.inicio).toDateString() === new Date().toDateString() ? 'hoje' : new Date(l.inicio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-    return `<option value="${esc(l.id)}">${l.emAndamento ? '● ' : ''}Leva ${l.numero} · ${dia} ${hora} · ${esc(l.cidades[0] || 'sem cidade')} · ${l.chamados} chamados, ${l.responderam} resp.${esp ? ` · ${esp} esperando você` : ''}</option>`;
-  }).join('');
-  const sel = $('leva-sel');
-  if (html !== assinaturaLevas) { assinaturaLevas = html; sel.innerHTML = html; }
-  sel.value = levaSel;
+  const totalResp = levas.reduce((s, l) => s + l.responderam, 0);
+  const totalEsp = cards.filter(c => grupoDo(c) === 'voce').length;
+  const pct = (r, c) => (c ? Math.round(r / c * 100) : 0);
+  const quandoLeva = (l) => {
+    const d = new Date(l.inicio);
+    const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? `hoje ${hora}` : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${hora}`;
+  };
+  const esperaTag = (n) => n ? `<span class="lo-esp">${n} esperando</span>` : '<span class="lo-esp vazio">nenhum</span>';
+  const linha = (id, nome, quandoTxt, cidade, cham, resp, esp, viva) => `
+    <button type="button" class="leva-op${levaSel === id ? ' sel' : ''}${esp ? ' tem-espera' : ''}" data-leva="${esc(id)}">
+      <span class="lo-nome">${viva ? '<i class="leva-viva" title="disparando agora"></i>' : ''}${nome}</span>
+      <span class="lo-quando">${quandoTxt}</span>
+      <span class="lo-cidade">${esc(cidade)}</span>
+      <span class="lo-num"><b>${cham}</b></span>
+      <span class="lo-num"><b>${resp}</b><small>${pct(resp, cham)}%</small></span>
+      ${esperaTag(esp)}
+    </button>`;
+
+  const html = `
+    <div class="leva-cab"><span>Leva</span><span>Quando</span><span>Cidade</span><span class="r">Chamados</span><span class="r">Responderam</span><span class="r">Esperando você</span></div>
+    ${linha('todas', 'Todas', '7 dias', `${levas.length} levas`, total, totalResp, totalEsp, false)}
+    <div class="leva-div"></div>
+    ${levas.map(l => linha(l.id, `Leva ${l.numero}`, quandoLeva(l), l.cidades.join(', ') || 'sem cidade', l.chamados, l.responderam, esperandoNa(l), l.emAndamento)).join('')}`;
+  if (html !== assinaturaLevas) { assinaturaLevas = html; $('leva-menu').innerHTML = html; }
+
+  // botão fechado: a leva escolhida, resumida e legível
+  const l = levaAtual();
+  const esp = l ? esperandoNa(l) : totalEsp;
+  $('leva-btn').innerHTML = `
+    <span class="lb-nome">${l ? `${l.emAndamento ? '<i class="leva-viva"></i>' : ''}Leva ${l.numero}` : 'Todas as levas'}</span>
+    <span class="lb-info">${l ? `${quandoLeva(l)} · ${esc(l.cidades[0] || 'sem cidade')}` : '7 dias'}</span>
+    <span class="lb-chip">${l ? l.chamados : total} chamados</span>
+    <span class="lb-chip">${l ? l.responderam : totalResp} resp.</span>
+    ${esp ? `<span class="lb-chip rosa">${esp} esperando</span>` : ''}
+    <span class="lb-seta"></span>`;
+}
+
+function abrirMenuLeva(abrir) {
+  $('leva-menu').classList.toggle('hidden', !abrir);
+  $('leva-drop').classList.toggle('aberto', abrir);
 }
 
 // ── ESTADO DA OPERAÇÃO + PARAR TUDO ─────────────────────────────
@@ -708,7 +741,15 @@ document.addEventListener('DOMContentLoaded', () => {
   ligarLista();
   load().then(() => { focarCardDoLink(); carregarStatus(); carregarLevas(); });
   setInterval(carregarLevas, 60000);
-  $('leva-sel').addEventListener('change', e => escolherLeva(e.target.value));
+  $('leva-btn').addEventListener('click', () => abrirMenuLeva($('leva-menu').classList.contains('hidden')));
+  $('leva-menu').addEventListener('click', e => {
+    const op = e.target.closest('.leva-op');
+    if (!op) return;
+    abrirMenuLeva(false);
+    escolherLeva(op.dataset.leva);
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('#leva-drop')) abrirMenuLeva(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') abrirMenuLeva(false); });
   $('btn-parar').addEventListener('click', pararTudo);
   $('btn-comecar').addEventListener('click', abrirComecar);
   $('com-aut').addEventListener('change', mostrarAutomacao);
