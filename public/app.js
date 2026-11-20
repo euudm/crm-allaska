@@ -1,7 +1,8 @@
+// Etapas de um lead (campo "coluna" do card). A tela não é mais quadro: é uma lista do que fazer agora,
+// separada em blocos (esperando você, esperando o lead, em negócio, encerrados).
 const COLUNAS = [
   { id: 'lead',       label: 'Lead',             cor: '#7c6ff7' },
   { id: 'contato',    label: 'Contato feito',    cor: '#00b4ff' },
-  // colunas do prospector (WhatsApp do Kaptar)
   { id: 'respondeu',  label: 'Respondeu',        cor: '#4fd1c5' },
   { id: 'comvoce',    label: 'É com você',       cor: '#ff6b9a' },
   { id: 'site',       label: 'Site pronto',      cor: '#a3e635' },
@@ -10,11 +11,39 @@ const COLUNAS = [
   { id: 'fechado',    label: 'Fechado',          cor: '#0be881' },
   { id: 'perdido',    label: 'Perdido',          cor: '#ff5e57' },
 ];
+const NEGOCIO = ['site', 'proposta', 'negociando'];
+const ENCERRADO = ['fechado', 'perdido'];
+const MOVER_PRA = [
+  ['respondeu', 'Voltar pra conversa'], ['site', 'Site pronto'], ['proposta', 'Proposta enviada'],
+  ['negociando', 'Negociando'], ['fechado', 'Fechado'], ['perdido', 'Perdido'],
+];
+
+const GRUPOS = [
+  { id: 'voce',    titulo: 'Esperando você',   dica: 'ele falou por último',                          vazio: 'Ninguém esperando você agora.' },
+  { id: 'lead',    titulo: 'Esperando o lead', dica: 'você falou por último',                         vazio: 'Nenhuma conversa esperando o lead.' },
+  { id: 'negocio', titulo: 'Em negócio',       dica: 'site pronto, proposta, negociando e leads cadastrados à mão', vazio: 'Nenhum lead em negócio ainda.' },
+  { id: 'fim',     titulo: 'Encerrados',       dica: 'fechados e perdidos',                           vazio: 'Nada encerrado.' },
+];
+
+const ehZap = (c) => c.origem === 'kaptar' || String(c.id).startsWith('zap-');
+function grupoDo(c) {
+  if (ENCERRADO.includes(c.coluna)) return 'fim';
+  if (ehZap(c) && c.quemFalouPorUltimo !== 'nos') return 'voce';
+  if (ehZap(c) && !NEGOCIO.includes(c.coluna)) return 'lead';
+  return 'negocio';
+}
 
 let cards = [];
-let draggedId = null;
 let editingId = null;
 let searchQuery = '';
+const $ = (id) => document.getElementById(id);
+
+// Linhas abertas e blocos recolhidos ficam guardados (a lista se redesenha a cada 10 s).
+const cardsAbertos = new Set();
+const gruposFechados = new Set((() => {
+  try { const s = JSON.parse(localStorage.getItem('gruposFechados')); return Array.isArray(s) ? s : ['fim']; } catch { return ['fim']; }
+})());
+const salvarGrupos = () => { try { localStorage.setItem('gruposFechados', JSON.stringify([...gruposFechados])); } catch {} };
 
 // ── API ──────────────────────────────────────────────────────
 async function api(method, path, body) {
@@ -27,7 +56,7 @@ async function api(method, path, body) {
 }
 
 // ── LOAD & RENDER ────────────────────────────────────────────
-// Só redesenha quando algo mudou: o quadro atualiza a cada 10 s e não pode ficar piscando nem pular a rolagem.
+// Só redesenha quando algo mudou: a lista atualiza a cada 10 s e não pode ficar piscando nem pular a rolagem.
 let assinaturaQuadro = '';
 async function load() {
   const data = await api('GET', '/api/pipeline');
@@ -39,103 +68,39 @@ async function load() {
   render();
   updateStats();
   renderLevas();
-  renderEtapas();
 }
+
+const tempo = (c) => new Date(c.respondeuEm || c.criado || 0).getTime();
 
 function render() {
-  const kanban = document.getElementById('kanban');
-  // guarda a rolagem (do quadro e de cada coluna) pra devolver depois de redesenhar
-  const rolX = kanban.scrollLeft, rolY = {};
-  kanban.querySelectorAll('.col-cards').forEach(c => { rolY[c.dataset.coluna] = c.scrollTop; });
-  kanban.innerHTML = '';
-
+  const lista = $('lista');
   const q = searchQuery.toLowerCase();
   const base = cardsDaLeva();
-  const visible = q
-    ? base.filter(c => (c.nome + c.empresa + c.email + c.telefone).toLowerCase().includes(q))
+  const visiveis = q
+    ? base.filter(c => [c.nome, c.empresa, c.email, c.telefone, c.cidade].join(' ').toLowerCase().includes(q))
     : base;
 
-  COLUNAS.forEach(col => {
-    const colCards = visible.filter(c => c.coluna === col.id);
+  const por = {};
+  GRUPOS.forEach(g => { por[g.id] = []; });
+  visiveis.forEach(c => por[grupoDo(c)].push(c));
+  // quem espera há mais tempo primeiro; em negócio e encerrados, o mais recente primeiro
+  por.voce.sort((a, b) => tempo(a) - tempo(b));
+  por.lead.sort((a, b) => tempo(a) - tempo(b));
+  por.negocio.sort((a, b) => tempo(b) - tempo(a));
+  por.fim.sort((a, b) => tempo(b) - tempo(a));
 
-    const colEl = document.createElement('div');
-    colEl.className = 'column';
-    colEl.dataset.coluna = col.id;
-    colEl.innerHTML = `
-      <div class="col-header">
-        <div class="col-title">
-          <span class="col-dot" style="background:${col.cor}"></span>
-          ${col.label}
-        </div>
-        <span class="col-count">${colCards.length}</span>
-      </div>
-      <div class="col-cards" data-coluna="${col.id}">
-        ${colCards.length === 0 ? '<div class="col-empty">Nenhum lead aqui</div>' : ''}
-        ${colCards.map(renderCard).join('')}
-      </div>
-      <button class="col-add" data-coluna="${col.id}">+ Adicionar</button>
-    `;
-    kanban.appendChild(colEl);
-  });
-
-  kanban.scrollLeft = rolX;
-  kanban.querySelectorAll('.col-cards').forEach(c => { if (rolY[c.dataset.coluna]) c.scrollTop = rolY[c.dataset.coluna]; });
-
-  // Drag & drop via delegation no kanban: liga UMA vez só (render roda de novo a cada atualização
-  // e, antes, cada render empilhava mais um listener: um arrastar virava vários PUT)
-  if (!kanban.dataset.ligado) { kanban.dataset.ligado = '1'; ligarArrastar(kanban); }
-  ligarCards();
-}
-
-// Arrastando um card perto da borda, o quadro rola sozinho pra aquele lado (mais perto = mais rápido).
-const rolagem = { v: 0, raf: 0 };
-function rolarArrastando(kanban, x) {
-  const r = kanban.getBoundingClientRect();
-  const zona = Math.min(220, r.width * 0.22);
-  let f = 0;
-  if (x > r.right - zona) f = (x - (r.right - zona)) / zona;
-  else if (x < r.left + zona) f = -((r.left + zona - x) / zona);
-  rolagem.v = Math.sign(f) * (4 + Math.pow(Math.min(1, Math.abs(f)), 1.6) * 30);
-  if (!f) rolagem.v = 0;
-  if (rolagem.v && !rolagem.raf) {
-    const passo = () => {
-      if (!rolagem.v) { rolagem.raf = 0; return; }
-      kanban.scrollLeft += rolagem.v;
-      rolagem.raf = requestAnimationFrame(passo);
-    };
-    rolagem.raf = requestAnimationFrame(passo);
-  }
-}
-const pararRolagem = () => { rolagem.v = 0; };
-
-// Rodinha do mouse em cima do quadro rola pros lados. Sentido pedido pelo Diego: pra cima = direita,
-// pra baixo = esquerda (trocar pra 1 inverte). Em cima de coluna comprida, rola a coluna primeiro e,
-// no fim dela, passa pro quadro. Trackpad de lado e Ctrl+rodinha (zoom) ficam com o navegador.
-const RODINHA_SENTIDO = -1;
-function ligarRodinha(kanban) {
-  let alvoX = null, raf = 0;
-  kanban.addEventListener('wheel', e => {
-    if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    const col = e.target.closest('.col-cards');
-    if (col && col.scrollHeight > col.clientHeight + 1) {
-      const podeDescer = col.scrollTop + col.clientHeight < col.scrollHeight - 1;
-      const podeSubir = col.scrollTop > 0;
-      if ((e.deltaY > 0 && podeDescer) || (e.deltaY < 0 && podeSubir)) return;
-    }
-    e.preventDefault();
-    const passo = (e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY) * RODINHA_SENTIDO;
-    const max = kanban.scrollWidth - kanban.clientWidth;
-    alvoX = Math.max(0, Math.min(max, (alvoX === null ? kanban.scrollLeft : alvoX) + passo));
-    if (!raf) {
-      const anda = () => {
-        const d = alvoX - kanban.scrollLeft;
-        if (Math.abs(d) < 1) { kanban.scrollLeft = alvoX; alvoX = null; raf = 0; return; }
-        kanban.scrollLeft += d * 0.22;
-        raf = requestAnimationFrame(anda);
-      };
-      raf = requestAnimationFrame(anda);
-    }
-  }, { passive: false });
+  const rolY = lista.scrollTop;
+  lista.innerHTML = GRUPOS.map(g => {
+    const itens = por[g.id];
+    const fechado = gruposFechados.has(g.id);
+    return `<section class="grupo g-${g.id}${fechado ? ' fechado' : ''}${itens.length ? '' : ' vazio'}" data-grupo="${g.id}">
+      <button type="button" class="grupo-topo">
+        <span class="grupo-seta"></span><b>${g.titulo}</b><span class="grupo-qtd">${itens.length}</span><small>${g.dica}</small>
+      </button>
+      <div class="grupo-corpo">${itens.length ? itens.map(renderLinha).join('') : `<p class="grupo-vazio">${g.vazio}</p>`}</div>
+    </section>`;
+  }).join('');
+  lista.scrollTop = rolY;
 }
 
 // "11959737257" -> "(11) 95973-7257"
@@ -144,85 +109,6 @@ function formatarTel(t) {
   if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
   if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
   return d;
-}
-
-function ligarArrastar(kanban) {
-  ligarRodinha(kanban);
-  kanban.addEventListener('dragover', e => {
-    e.preventDefault();
-    if (draggedId) rolarArrastando(kanban, e.clientX);
-    const target = e.target.closest('.col-cards');
-    document.querySelectorAll('.col-cards.drag-over').forEach(el => {
-      if (el !== target) el.classList.remove('drag-over');
-    });
-    if (target) target.classList.add('drag-over');
-  });
-
-  kanban.addEventListener('dragleave', e => {
-    if (!kanban.contains(e.relatedTarget)) {
-      pararRolagem();
-      document.querySelectorAll('.col-cards.drag-over').forEach(el => el.classList.remove('drag-over'));
-    }
-  });
-
-  kanban.addEventListener('drop', async e => {
-    e.preventDefault();
-    pararRolagem();
-    document.querySelectorAll('.col-cards.drag-over').forEach(el => el.classList.remove('drag-over'));
-    const target = e.target.closest('.col-cards');
-    if (!target || !draggedId) return;
-    const novaColuna = target.dataset.coluna;
-    await api('PUT', `/api/cards/${draggedId}`, { coluna: novaColuna });
-    draggedId = null;
-    await load();
-  });
-}
-
-function ligarCards() {
-  // Card events
-  document.querySelectorAll('.card').forEach(el => {
-    el.addEventListener('dragstart', () => {
-      draggedId = el.dataset.id;
-      setTimeout(() => el.classList.add('dragging'), 0);
-    });
-    el.addEventListener('dragend', () => { el.classList.remove('dragging'); pararRolagem(); });
-  });
-
-  document.querySelectorAll('.quick-btn.responder').forEach(btn => {
-    btn.addEventListener('click', e => { e.stopPropagation(); abrirResposta(btn.dataset.id); });
-  });
-
-  document.querySelectorAll('.zap-mais').forEach(btn => {
-    btn.addEventListener('click', e => {
-      e.stopPropagation();
-      const id = btn.dataset.id, el = btn.closest('.card-zap');
-      const abrir = !cardsAbertos.has(id);
-      abrir ? cardsAbertos.add(id) : cardsAbertos.delete(id);
-      el.classList.toggle('aberto', abrir);
-      btn.textContent = abrir ? 'Ver menos' : 'Ver mais';
-    });
-  });
-
-  document.querySelectorAll('.card-btn.edit').forEach(btn => {
-    btn.addEventListener('click', e => { e.stopPropagation(); openModal(btn.dataset.id); });
-  });
-
-  document.querySelectorAll('.card-btn.delete').forEach(btn => {
-    btn.addEventListener('click', async e => {
-      e.stopPropagation();
-      if (!confirm('Remover este lead do pipeline?')) return;
-      await api('DELETE', `/api/cards/${btn.dataset.id}`);
-      await load();
-    });
-  });
-
-  document.querySelectorAll('.col-add').forEach(btn => {
-    btn.addEventListener('click', () => openModal(null, btn.dataset.coluna));
-  });
-
-  // Badge total
-  document.getElementById('total-badge').textContent =
-    `${cards.length} lead${cards.length !== 1 ? 's' : ''}`;
 }
 
 const TIPO_ZAP = { saudacao: 'respondeu a saudação', nao: 'disse que não', sim: 'pediu o site', audio: 'mandou áudio', duvida: 'pergunta / fora do roteiro', conversa: 'conversa',
@@ -237,90 +123,82 @@ function quando(iso) {
   return d.toDateString() === hoje.toDateString() ? `hoje ${h}` : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${h}`;
 }
 
-// Card que veio do prospector: fechado mostra só o nome; "Ver mais" abre a mensagem, o status e os links.
-// Quais cards estão abertos fica guardado aqui (o quadro se redesenha a cada minuto).
-const cardsAbertos = new Set();
-
-function renderCardZap(card) {
-  const vez = card.quemFalouPorUltimo === 'nos' ? 'esperando o lead' : 'lead esperando resposta';
-  const aberto = cardsAbertos.has(card.id);
-  return `
-    <div class="card card-zap ${aberto ? 'aberto' : ''}" draggable="true" data-id="${card.id}" data-coluna="${card.coluna}">
-      <div class="card-top">
-        <div class="card-identity">
-          <div class="card-name" title="${esc(card.nome)}">${esc(/^\+?[\d\s()-]+$/.test(card.nome) ? formatarTel(card.nome) : card.nome)}</div>
-          ${(() => {
-            const tel = card.telefone && card.nome.replace(/\D/g, '') !== String(card.telefone).replace(/\D/g, '') ? esc(formatarTel(card.telefone)) : '';
-            const lv = levaDoTel(card.telefone);
-            const tag = lv ? `<span class="card-leva" title="${esc(nomeLeva(lv))}">Leva ${lv.numero}</span>` : '';
-            return tel || tag ? `<div class="card-tel">${tel}${tag}</div>` : '';
-          })()}
-        </div>
-        <div class="card-actions">
-          <button class="card-btn edit" data-id="${card.id}" title="Editar">✏</button>
-          <button class="card-btn delete" data-id="${card.id}" title="Remover">✕</button>
-        </div>
-      </div>
-      <div class="zap-detalhes">
-        ${card.empresa ? `<div class="card-empresa">${esc(card.empresa)}</div>` : ''}
-        ${card.previa ? `<div class="zap-previa ${card.quemFalouPorUltimo === 'nos' ? 'nossa' : ''}">"${esc(card.previa)}"</div>` : ''}
-        <div class="zap-meta">
-          ${card.tipo ? `<span class="zap-tipo t-${esc(card.tipo)}">${esc(TIPO_ZAP[card.tipo] || card.tipo)}</span>` : ''}
-          <span class="zap-vez">${vez}</span>
-        </div>
-        ${card.aviso ? `<div class="card-notas">${esc(card.aviso)}</div>` : ''}
-        ${card.notas ? `<div class="card-notas">${esc(card.notas)}</div>` : ''}
-        <div class="card-footer">
-          <span class="card-date">respondeu ${esc(quando(card.respondeuEm))}</span>
-          <div class="card-quick">
-            ${card.siteUrl ? `<a class="quick-btn" href="${esc(card.siteUrl)}" target="_blank">Ver site</a>` : ''}
-            ${card.mapsUrl ? `<a class="quick-btn" href="${esc(card.mapsUrl)}" target="_blank" title="Abrir no Google Maps">Maps</a>` : ''}
-            ${card.instagram ? `<a class="quick-btn" href="${esc(card.instagram)}" target="_blank">Insta</a>` : ''}
-          </div>
-        </div>
-      </div>
-      <div class="zap-acoes">
-        <button class="zap-mais" data-id="${card.id}">${aberto ? 'Ver menos' : 'Ver mais'}</button>
-        ${card.quemFalouPorUltimo === 'nos' ? '<span class="zap-ok" title="A última mensagem da conversa é sua">✓ Respondido</span>' : ''}
-        <button class="quick-btn responder" data-id="${card.id}" title="Escolher uma resposta pronta e mandar pelo WhatsApp">Responder</button>
-      </div>
-    </div>
-  `;
+// "há 5 min", "há 3 h", "há 2 dias"
+function desde(iso) {
+  if (!iso) return '';
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'há 1 dia' : `há ${d} dias`;
 }
 
-function renderCard(card) {
-  if (card.origem === 'kaptar') return renderCardZap(card);
-  const dias = Math.floor((Date.now() - new Date(card.criado)) / 86400000);
-  const dataStr = dias === 0 ? 'hoje' : dias === 1 ? 'há 1 dia' : `há ${dias} dias`;
+// O que vem agora com esse lead, tirado do aviso que o prospector grava no card.
+function proximoPasso(c) {
+  if (!ehZap(c)) return c.valor ? `<span class="p-valor">${esc(c.valor)}</span>` : '';
+  if (c.quemFalouPorUltimo === 'nos') return '<span class="p-espera">aguardando ele responder</span>';
+  const a = c.aviso || '';
+  if (/^É com você/.test(a)) return `<span class="p-voce">${esc(a.replace(/^É com você:\s*/, '')) || 'saiu do roteiro'}</span>`;
+  const m = /Mandaria:\s*([\s\S]*)$/.exec(a);
+  if (m) {
+    const rot = /Roteiro:\s*([^)]*)\)/.exec(a);
+    return `<span class="p-robo"><em>${rot ? esc(rot[1]) : 'robô mandaria'}</em>${esc(m[1])}</span>`;
+  }
+  return a ? `<span class="p-robo">${esc(a)}</span>` : '';
+}
 
-  return `
-    <div class="card" draggable="true" data-id="${card.id}" data-coluna="${card.coluna}">
-      <div class="card-top">
-        <div class="card-identity">
-          <div class="card-name">${esc(card.nome)}</div>
-          ${card.empresa ? `<div class="card-empresa">${esc(card.empresa)}</div>` : ''}
-        </div>
-        <div class="card-actions">
-          <button class="card-btn edit" data-id="${card.id}" title="Editar">✏</button>
-          <button class="card-btn delete" data-id="${card.id}" title="Remover">✕</button>
-        </div>
-      </div>
-      <div class="card-info">
-        ${card.telefone ? `<div class="card-info-item">📱 ${esc(card.telefone)}</div>` : ''}
-        ${card.email ? `<div class="card-info-item">✉ ${esc(card.email)}</div>` : ''}
-      </div>
-      ${card.valor ? `<div class="card-valor">${esc(card.valor)}</div>` : ''}
-      ${card.notas ? `<div class="card-notas">${esc(card.notas)}</div>` : ''}
-      <div class="card-footer">
-        <span class="card-date">${dataStr}</span>
-        <div class="card-quick">
-          <a class="quick-btn" href="http://localhost:5002" target="_blank" title="Gerar Proposta">📋 Proposta</a>
-          <a class="quick-btn" href="http://localhost:5003" target="_blank" title="Pedir Avaliação">⭐ Avaliação</a>
-          <a class="quick-btn" href="http://localhost:5001" target="_blank" title="Ver Concorrentes">🔍</a>
-        </div>
+function renderLinha(c) {
+  const zap = ehZap(c);
+  const aberto = cardsAbertos.has(c.id);
+  const nomeCru = c.nome || '';
+  const nome = /^\+?[\d\s()-]+$/.test(nomeCru) ? formatarTel(nomeCru) : (nomeCru || formatarTel(c.telefone) || 'sem nome');
+  const tel = c.telefone && nomeCru.replace(/\D/g, '') !== telDig(c.telefone) ? formatarTel(c.telefone) : '';
+  const lv = zap ? levaDoTel(c.telefone) : null;
+  const etapa = COLUNAS.find(x => x.id === c.coluna);
+  const mostraEtapa = !zap || NEGOCIO.includes(c.coluna) || ENCERRADO.includes(c.coluna);
+  const fora = c.coluna === 'comvoce' && c.quemFalouPorUltimo !== 'nos';
+  const nossa = c.quemFalouPorUltimo === 'nos';
+
+  const sub = [zap ? c.cidade : c.empresa, tel].filter(Boolean).map(esc).join(' · ');
+  const fala = zap
+    ? (c.previa ? `<p class="${nossa ? 'nossa' : ''}">${nossa ? '<i>você:</i> ' : ''}"${esc(c.previa)}"</p>` : '<p class="nada">sem mensagem</p>')
+      + (c.tipo && !nossa ? `<span class="zap-tipo t-${esc(c.tipo)}">${esc(TIPO_ZAP[c.tipo] || c.tipo)}</span>` : '')
+    : (c.notas ? `<p class="nada">${esc(c.notas)}</p>` : '');
+
+  const links = [
+    c.siteUrl ? `<a class="quick-btn" href="${esc(c.siteUrl)}" target="_blank">Ver site</a>` : '',
+    c.mapsUrl ? `<a class="quick-btn" href="${esc(c.mapsUrl)}" target="_blank" title="Abrir no Google Maps">Maps</a>` : '',
+    c.instagram ? `<a class="quick-btn" href="${esc(c.instagram)}" target="_blank">Insta</a>` : '',
+    !zap ? '<a class="quick-btn" href="http://localhost:5002" target="_blank">Gerar proposta</a><a class="quick-btn" href="http://localhost:5003" target="_blank">Pedir avaliação</a><a class="quick-btn" href="http://localhost:5001" target="_blank">Concorrentes</a>' : '',
+  ].join('');
+
+  return `<div class="linha${aberto ? ' aberta' : ''}${fora ? ' fora' : ''}" data-id="${esc(c.id)}" data-coluna="${esc(c.coluna)}">
+    <div class="l-quem">
+      <b title="${esc(nomeCru)}">${esc(nome)}</b>
+      <small>${sub}${lv ? `<span class="tag-leva" title="${esc(nomeLeva(lv))}">Leva ${lv.numero}</span>` : ''}${mostraEtapa && etapa ? `<span class="tag-etapa" style="--cor:${etapa.cor}">${esc(etapa.label)}</span>` : ''}</small>
+    </div>
+    <div class="l-fala">${fala}</div>
+    <div class="l-prox">${proximoPasso(c)}</div>
+    <div class="l-quando" title="${esc(quando(c.respondeuEm || c.criado))}">${esc(desde(c.respondeuEm || c.criado))}</div>
+    <div class="l-acoes">
+      ${zap ? '<button type="button" class="btn-responder" data-acao="responder" title="Escolher uma resposta pronta e mandar pelo WhatsApp">Responder</button>' : ''}
+      <select class="mover" title="Mover pra outra etapa"><option value="">Mover pra</option>${MOVER_PRA.filter(([id]) => id !== c.coluna).map(([id, r]) => `<option value="${id}">${r}</option>`).join('')}</select>
+      <button type="button" class="l-btn" data-acao="editar" title="Editar">✏</button>
+      <button type="button" class="l-btn del" data-acao="remover" title="Remover">✕</button>
+    </div>
+    <div class="l-detalhes">
+      ${zap && c.empresa ? `<div class="det-linha">${esc(c.empresa)}</div>` : ''}
+      ${c.email ? `<div class="det-linha">${esc(c.email)}</div>` : ''}
+      ${c.aviso ? `<p class="det-nota">${esc(c.aviso)}</p>` : ''}
+      ${c.notas && zap ? `<p class="det-nota">${esc(c.notas)}</p>` : ''}
+      <div class="det-rodape">
+        <span>${zap ? `última mensagem ${esc(quando(c.respondeuEm))}` : `criado ${esc(quando(c.criado))}`}</span>
+        <div class="det-links">${links}</div>
       </div>
     </div>
-  `;
+  </div>`;
 }
 
 function esc(str) {
@@ -331,51 +209,50 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
-// ── STATS ────────────────────────────────────────────────────
+// ── NÚMEROS ──────────────────────────────────────────────────
+// Topo e lateral contam a mesma base: todos os leads, menos fechados e perdidos.
 function updateStats() {
-  const ativos   = cards.filter(c => !['fechado', 'perdido'].includes(c.coluna)).length;
-  const nego     = cards.filter(c => c.coluna === 'negociando').length;
-  const fechados = cards.filter(c => c.coluna === 'fechado').length;
-  document.getElementById('stat-ativos').textContent  = ativos;
-  document.getElementById('stat-nego').textContent    = nego;
-  document.getElementById('stat-fechados').textContent = fechados;
+  const ativos = cards.filter(c => !ENCERRADO.includes(c.coluna));
+  $('stat-ativos').textContent = ativos.length;
+  $('stat-voce').textContent = ativos.filter(c => grupoDo(c) === 'voce').length;
+  $('stat-fechados').textContent = cards.filter(c => c.coluna === 'fechado').length;
+  $('total-badge').textContent = `${ativos.length} ativo${ativos.length !== 1 ? 's' : ''}`;
 }
 
 // ── MODAL ────────────────────────────────────────────────────
 function openModal(id = null, coluna = 'lead') {
   editingId = id;
-  const overlay = document.getElementById('modal-overlay');
-  document.getElementById('modal-title').textContent = id ? 'Editar Lead' : 'Novo Lead';
-  document.getElementById('btn-salvar').textContent  = id ? 'Salvar alterações' : 'Salvar';
+  const overlay = $('modal-overlay');
+  $('modal-title').textContent = id ? 'Editar Lead' : 'Novo Lead';
+  $('btn-salvar').textContent  = id ? 'Salvar alterações' : 'Salvar';
 
   if (id) {
     const c = cards.find(c => c.id === id);
     if (!c) return;
-    document.getElementById('f-nome').value     = c.nome;
-    document.getElementById('f-empresa').value  = c.empresa;
-    document.getElementById('f-telefone').value = c.telefone;
-    document.getElementById('f-email').value    = c.email;
-    document.getElementById('f-valor').value    = c.valor;
-    document.getElementById('f-coluna').value   = c.coluna;
-    document.getElementById('f-notas').value    = c.notas;
+    $('f-nome').value     = c.nome || '';
+    $('f-empresa').value  = c.empresa || '';
+    $('f-telefone').value = c.telefone || '';
+    $('f-email').value    = c.email || '';
+    $('f-valor').value    = c.valor || '';
+    $('f-coluna').value   = c.coluna;
+    $('f-notas').value    = c.notas || '';
   } else {
-    document.getElementById('modal-form').reset();
-    document.getElementById('f-coluna').value = coluna;
+    $('modal-form').reset();
+    $('f-coluna').value = coluna;
   }
 
   overlay.classList.remove('hidden');
-  setTimeout(() => document.getElementById('f-nome').focus(), 50);
+  setTimeout(() => $('f-nome').focus(), 50);
 }
 
 function closeModal() {
-  document.getElementById('modal-overlay').classList.add('hidden');
+  $('modal-overlay').classList.add('hidden');
   editingId = null;
 }
 
 // ── RESPONDER (prospector) ───────────────────────────────────
 // Abre a resposta padrão do roteiro já escrita; o Diego confere/edita e envia pelo WhatsApp do Kaptar.
 let respTel = null, respCard = null, respOpcoes = [], respEscolhida = null;
-const $ = (id) => document.getElementById(id);
 
 // Qual resposta já vem marcada, pelo que o lead falou por último.
 function respostaSugerida(c) {
@@ -476,19 +353,19 @@ async function enviarResposta() {
 
 // ── PLACAR DE RESPOSTA (prospector) ──────────────────────────
 async function carregarPlacar() {
-  const el = document.getElementById('placar');
+  const el = $('placar');
   try {
-    const p = await api('GET', `/api/placar?dias=${document.getElementById('placar-dias').value}`);
+    const p = await api('GET', `/api/placar?dias=${$('placar-dias').value}`);
     if (p.error) throw new Error(p.error);
     const linha = (g) => `<tr><td>${esc(g.grupo)}</td><td>${g.responderam} de ${g.contatados}</td><td><span class="barra-taxa"><i style="width:${Math.min(100, g.taxa)}%"></i></span>${g.taxa}%</td></tr>`;
     const bloco = (titulo, gs, max = 8) => gs.length ? `<div class="placar-bloco"><h4>${titulo}</h4><table>${gs.slice(0, max).map(linha).join('')}</table></div>` : '';
-    document.getElementById('placar-total').textContent = `${p.geral.responderam} de ${p.geral.contatados} responderam (${p.geral.taxa}%)`;
+    $('placar-total').textContent = `${p.geral.responderam} de ${p.geral.contatados} responderam (${p.geral.taxa}%)`;
     el.querySelector('.placar-corpo').innerHTML =
       bloco('Por dia do envio', p.porDia, 7) + bloco('Por horário', p.porFaixa) + bloco('Por dia da semana', p.porDiaDaSemana) +
       bloco('Por cidade', p.porCidade) + bloco('Por nicho', p.porNicho) + bloco('Por site (conferido)', p.porSite || []) + bloco('Por mensagem', p.porMensagem) +
       (p.diasSemVigia.length ? `<p class="placar-nota">Fora da conta (ninguém lendo o WhatsApp nesses dias): ${p.diasSemVigia.map(d => `${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}`).join(', ')}.</p>` : '');
   } catch (e) {
-    document.getElementById('placar-total').textContent = 'indisponível';
+    $('placar-total').textContent = 'indisponível';
     el.querySelector('.placar-corpo').innerHTML = `<p class="placar-nota">${esc(e.message)}</p>`;
   }
 }
@@ -501,7 +378,7 @@ async function checkToolStatus() {
     const statuses = await api('GET', '/api/tools/status');
     statuses.forEach(s => {
       toolStatus[s.id] = s.ativo;
-      const dot = document.getElementById(`dot-${s.id}`);
+      const dot = $(`dot-${s.id}`);
       if (dot) dot.classList.toggle('ativo', s.ativo);
 
       const row = document.querySelector(`.tool-row[data-tool="${s.id}"]`);
@@ -511,7 +388,7 @@ async function checkToolStatus() {
 }
 
 function showToast(msg) {
-  let toast = document.getElementById('toast');
+  let toast = $('toast');
   if (!toast) {
     toast = document.createElement('div');
     toast.id = 'toast';
@@ -524,21 +401,23 @@ function showToast(msg) {
 }
 
 // ── INIT ─────────────────────────────────────────────────────
-// Link vindo da ilha / aviso do prospector: localhost:5010/#card=zap-<telefone> rola até o card e acende ele.
+// Link vindo de aviso do prospector: localhost:5010/#card=zap-<telefone> rola até a linha e acende ela.
 function focarCardDoLink() {
   const m = /#card=([\w-]+)/.exec(location.hash);
   if (!m) return;
   history.replaceState(null, '', location.pathname);
-  const el = document.querySelector(`.card[data-id="${CSS.escape(m[1])}"]`);
-  if (!el) { showToast('Esse card não está mais no quadro.'); return; }
-  el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-  el.classList.add('card-foco');
-  setTimeout(() => el.classList.remove('card-foco'), 4000);
+  const el = document.querySelector(`.linha[data-id="${CSS.escape(m[1])}"]`);
+  if (!el) { showToast('Esse lead não está mais na lista.'); return; }
+  const g = el.closest('.grupo');
+  if (g && g.classList.contains('fechado')) { gruposFechados.delete(g.dataset.grupo); salvarGrupos(); g.classList.remove('fechado'); }
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('foco');
+  setTimeout(() => el.classList.remove('foco'), 4000);
 }
 
 // ── LEVAS DE DISPARO ────────────────────────────────────────────
 // Cada vez que o Kaptar dispara vira uma leva (prospector/lib/levas.mjs). Escolher uma leva filtra
-// o quadro e a faixa de etapas só pra ela; "Todas" junta tudo. A escolha fica salva no navegador.
+// a lista só pra ela; "Todas" junta tudo. A escolha fica salva no navegador.
 let levas = [];
 let levaSel = (() => { try { return localStorage.getItem('levaSel') || 'todas'; } catch { return 'todas'; } })();
 const telDig = (t) => String(t || '').replace(/\D/g, '');
@@ -548,7 +427,7 @@ const levaDoTel = (tel) => { const t = telDig(tel); return levas.find(l => l.tel
 function nomeLeva(l) {
   return `Leva ${l.numero} · ${quando(l.inicio)}${l.cidades.length ? ' · ' + l.cidades.join(', ') : ''}`;
 }
-/** Cards visíveis na leva escolhida (em "Todas", tudo; numa leva, só os leads dela). */
+/** Leads visíveis na leva escolhida (em "Todas", tudo; numa leva, só os leads dela). */
 function cardsDaLeva() {
   const l = levaAtual();
   if (!l) return cards;
@@ -561,89 +440,58 @@ async function carregarLevas() {
   if (levaSel !== 'todas' && !levaAtual()) levaSel = 'todas';
   renderLevas();
   render();
-  renderEtapas();
 }
 
 function escolherLeva(id) {
   levaSel = id;
   try { localStorage.setItem('levaSel', id); } catch {}
-  renderLevas(); render(); renderEtapas();
+  renderLevas(); render();
 }
 
+// Seletor de leva. Só reescreve as opções quando mudam (senão fecharia a lista aberta no meio do clique).
+let assinaturaLevas = '';
 function renderLevas() {
-  const esperandoNa = (l) => cards.filter(c => l.tels.includes(telDig(c.telefone)) && c.quemFalouPorUltimo === 'lead' && !['perdido', 'fechado'].includes(c.coluna)).length;
-  const chip = (id, titulo, sub, extra = '') => `<button type="button" class="leva-chip${levaSel === id ? ' sel' : ''}${extra}" data-leva="${esc(id)}">
-      <b>${titulo}</b><small>${sub}</small></button>`;
+  const esperandoNa = (l) => cards.filter(c => l.tels.includes(telDig(c.telefone)) && grupoDo(c) === 'voce').length;
   const total = levas.reduce((s, l) => s + l.chamados, 0);
-  $('levas-lista').innerHTML = chip('todas', 'Todas', `${levas.length} levas · ${total} chamados (7 dias)`) + levas.map(l => {
+  const html = `<option value="todas">Todas as levas (${levas.length} em 7 dias, ${total} chamados)</option>` + levas.map(l => {
     const esp = esperandoNa(l);
     const hora = new Date(l.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const dia = new Date(l.inicio).toDateString() === new Date().toDateString() ? 'hoje' : new Date(l.inicio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-    return chip(l.id,
-      `${l.emAndamento ? '<i class="leva-viva" title="disparando agora"></i>' : ''}Leva ${l.numero} · ${dia} ${hora}`,
-      `${esc(l.cidades[0] || 'sem cidade')} · ${l.chamados} chamados · ${l.responderam} resp.${esp ? ` · <em>${esp} esperando</em>` : ''}`,
-      esp ? ' tem-espera' : '');
+    return `<option value="${esc(l.id)}">${l.emAndamento ? '● ' : ''}Leva ${l.numero} · ${dia} ${hora} · ${esc(l.cidades[0] || 'sem cidade')} · ${l.chamados} chamados, ${l.responderam} resp.${esp ? ` · ${esp} esperando você` : ''}</option>`;
   }).join('');
+  const sel = $('leva-sel');
+  if (html !== assinaturaLevas) { assinaturaLevas = html; sel.innerHTML = html; }
+  sel.value = levaSel;
 }
 
-// ── ETAPAS DA OPERAÇÃO + PARAR TUDO ─────────────────────────────
-// 1 Kaptar chamou (arquivo de campanha do Kaptar)  2 Respondeu  3 Quer ver o site  4 Proposta (pelos cards)
+// ── ESTADO DA OPERAÇÃO + PARAR TUDO ─────────────────────────────
 let statusOp = null;
 async function carregarStatus() {
   try { statusOp = await api('GET', '/api/prospector/status'); } catch { statusOp = null; }
-  renderEtapas();
+  renderOps();
 }
 
-function renderEtapas() {
-  const zap = cardsDaLeva().filter(c => String(c.id).startsWith('zap-'));
-  const leva = levaAtual();
-  const vivos = zap.filter(c => c.coluna !== 'perdido');
-  const esperando = vivos.filter(c => c.quemFalouPorUltimo === 'lead' && c.coluna !== 'fechado').length;
-  const querSite = vivos.filter(c => c.tipo === 'sim' || c.coluna === 'site' || c.siteUrl);
-  const comSite = querSite.filter(c => c.siteUrl).length;
-  const proposta = vivos.filter(c => ['proposta', 'negociando', 'fechado'].includes(c.coluna));
-  const fechados = proposta.filter(c => c.coluna === 'fechado').length;
-
+function renderOps() {
   const s = statusOp || {}, camp = s.campanha || {};
-  const rodando = !s.parado && s.kaptarAberto && camp.situacao === 'rodando';
-  const sub1 = s.parado ? 'parado' : !statusOp ? 'sem status' : !s.kaptarAberto ? 'Kaptar fechado'
-    : rodando ? `disparando agora${camp.nome ? ' · ' + camp.nome : ''}` : 'campanha parada';
-
-  const etapas = [
-    // Etapa 1 no mesmo período das outras: a leva escolhida, ou (em "Todas") as levas dos últimos 3 dias,
-    // que é a janela em que o lead que respondeu tem card. Antes era "hoje" e o % entre 1 e 2 misturava períodos.
-    leva
-      ? { n: 1, nome: 'Kaptar chamou', valor: leva.chamados, sub: leva.emAndamento ? 'disparando agora' : `leva de ${quando(leva.inicio)}`, ativa: leva.emAndamento }
-      : { n: 1, nome: 'Kaptar chamou', valor: levas.filter(l => Date.now() - new Date(l.fim) < 3 * 86400000).reduce((s, l) => s + l.chamados, 0), sub: `3 dias · ${sub1}`, ativa: rodando },
-    { n: 2, nome: 'Respondeu', valor: zap.length, sub: esperando ? `${esperando} esperando você` : 'ninguém esperando', ativa: esperando > 0, alerta: esperando > 0 },
-    { n: 3, nome: 'Quer ver o site', valor: querSite.length, sub: querSite.length ? `${comSite} com site pronto` : 'nenhum ainda', ativa: querSite.length > comSite },
-    { n: 4, nome: 'Proposta', valor: proposta.length, sub: fechados ? `${fechados} fechado(s)` : 'nenhum fechado', ativa: false },
-  ];
-  // barra entre as etapas = quanto passou de uma pra outra
-  const pct = (a, b) => (a ? Math.min(100, Math.round(b / a * 100)) : 0);
-  $('etapas-trilha').innerHTML = etapas.map((e, i) => {
-    const prox = etapas[i + 1];
-    const liga = prox ? `<li class="etapa-liga" title="${pct(e.valor, prox.valor)}% passaram pra próxima etapa">
-        <span class="etapa-barra"><i style="width:${pct(e.valor, prox.valor)}%"></i></span>
-        <small>${e.valor ? pct(e.valor, prox.valor) + '%' : ''}</small></li>` : '';
-    return `<li class="etapa${e.valor ? ' feita' : ''}${e.ativa ? ' ativa' : ''}${e.alerta ? ' alerta' : ''}">
-        <span class="etapa-num">${e.n}</span>
-        <span class="etapa-txt"><b>${e.nome}</b><em>${esc(e.sub)}</em></span>
-        <span class="etapa-valor">${e.valor}</span>
-      </li>${liga}`;
-  }).join('');
-
   const parado = !!s.parado;
-  $('etapas').classList.toggle('parado', parado);
+  const rodando = !parado && s.kaptarAberto && camp.situacao === 'rodando';
+  $('ops').classList.toggle('parado', parado);
   $('btn-parar').classList.toggle('hidden', parado);
   $('btn-retomar').classList.toggle('hidden', !parado);
   // Começar: some no PARADO; desabilita com o Kaptar fechado ou já disparando
   $('btn-comecar').classList.toggle('hidden', parado);
   $('btn-comecar').disabled = !s.kaptarAberto || camp.situacao === 'rodando';
   $('btn-comecar').title = !s.kaptarAberto ? 'Kaptar fechado: abra ele primeiro' : camp.situacao === 'rodando' ? 'O Kaptar já está disparando uma leva' : 'Dispara uma leva pela automação do Kaptar';
-  $('etapas-estado').textContent = parado
-    ? `TUDO PARADO desde ${new Date(s.parado).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
-    : statusOp ? (s.vigiaOk ? 'vigia lendo o WhatsApp' : 'vigia desligado') : '';
+
+  const partes = parado
+    ? [`<b class="e-parado">TUDO PARADO desde ${new Date(s.parado).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</b>`]
+    : !statusOp ? ['<span class="e-mudo">sem notícia do prospector</span>'] : [
+      rodando
+        ? `<span class="e-ok"><i class="leva-viva"></i>Kaptar disparando${camp.nome ? ' · ' + esc(camp.nome) : ''}</span>`
+        : `<span class="e-mudo">${s.kaptarAberto ? 'Kaptar aberto, sem leva rodando' : 'Kaptar fechado'}</span>`,
+      s.vigiaOk ? '<span class="e-mudo">vigia lendo o WhatsApp</span>' : '<span class="e-ruim">vigia desligado</span>',
+    ];
+  $('ops-estado').innerHTML = partes.join('<span class="sep"></span>');
 }
 
 // ── COMEÇAR LEVA ──
@@ -809,10 +657,58 @@ async function retomar() {
   alert('Prospector destravado. O Kaptar continua fechado: abra ele à mão quando quiser voltar a disparar.');
 }
 
+// ── LISTA: cliques (um listener só, a lista se redesenha sozinha) ──
+function ligarLista() {
+  const lista = $('lista');
+  lista.addEventListener('click', async e => {
+    const topo = e.target.closest('.grupo-topo');
+    if (topo) {
+      const g = topo.closest('.grupo');
+      const id = g.dataset.grupo;
+      gruposFechados.has(id) ? gruposFechados.delete(id) : gruposFechados.add(id);
+      g.classList.toggle('fechado', gruposFechados.has(id));
+      salvarGrupos();
+      return;
+    }
+    const linha = e.target.closest('.linha');
+    if (!linha) return;
+    const id = linha.dataset.id;
+    const acao = e.target.closest('[data-acao]');
+    if (acao) {
+      e.stopPropagation();
+      if (acao.dataset.acao === 'responder') abrirResposta(id);
+      else if (acao.dataset.acao === 'editar') openModal(id);
+      else if (acao.dataset.acao === 'remover') {
+        if (!confirm('Remover este lead do CRM?')) return;
+        await api('DELETE', `/api/cards/${id}`);
+        await load();
+      }
+      return;
+    }
+    // clicou em link, no "Mover pra" ou selecionando texto: não abre/fecha a linha
+    if (e.target.closest('a, select, .l-detalhes') || String(window.getSelection())) return;
+    const abrir = !cardsAbertos.has(id);
+    abrir ? cardsAbertos.add(id) : cardsAbertos.delete(id);
+    linha.classList.toggle('aberta', abrir);
+  });
+
+  lista.addEventListener('change', async e => {
+    const sel = e.target.closest('select.mover');
+    if (!sel || !sel.value) return;
+    const id = sel.closest('.linha').dataset.id;
+    const destino = COLUNAS.find(x => x.id === sel.value);
+    sel.blur();
+    await api('PUT', `/api/cards/${id}`, { coluna: sel.value });
+    showToast(`Movido pra "${destino ? destino.label : sel.value}".`);
+    await load();
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  ligarLista();
   load().then(() => { focarCardDoLink(); carregarStatus(); carregarLevas(); });
   setInterval(carregarLevas, 60000);
-  $('levas-lista').addEventListener('click', e => { const b = e.target.closest('.leva-chip'); if (b) escolherLeva(b.dataset.leva); });
+  $('leva-sel').addEventListener('change', e => escolherLeva(e.target.value));
   $('btn-parar').addEventListener('click', pararTudo);
   $('btn-comecar').addEventListener('click', abrirComecar);
   $('com-aut').addEventListener('change', mostrarAutomacao);
@@ -841,16 +737,20 @@ document.addEventListener('DOMContentLoaded', () => {
   $('resp-overlay').addEventListener('click', e => { if (e.target.id === 'resp-overlay') fecharResposta(); });
   checkToolStatus();
   setInterval(checkToolStatus, 30000);
-  // prospector: cards novos e placar atualizam sozinhos (o vigia lê o WhatsApp a cada 2 min)
   carregarPlacar();
-  // cards a cada 10 s (o vigia lê o WhatsApp a cada 30 s); placar a cada 1 min
-  setInterval(() => { if (!document.querySelector('.card.dragging') && document.getElementById('modal-overlay').classList.contains('hidden')) load(); }, 10000);
+  // lista a cada 10 s (o vigia lê o WhatsApp a cada 30 s); placar a cada 1 min.
+  // Não redesenha com janela aberta nem com um "Mover pra"/seletor aberto (fecharia no meio do clique).
+  setInterval(() => {
+    if (!$('modal-overlay').classList.contains('hidden')) return;
+    if (document.activeElement && document.activeElement.tagName === 'SELECT') return;
+    load();
+  }, 10000);
   setInterval(carregarPlacar, 60000);
-  document.getElementById('placar-dias').addEventListener('change', carregarPlacar);
-  document.getElementById('placar-toggle').addEventListener('click', () => document.getElementById('placar').classList.toggle('aberto'));
+  $('placar-dias').addEventListener('change', carregarPlacar);
+  $('placar-toggle').addEventListener('click', () => $('placar').classList.toggle('aberto'));
 
   // Bloquear clique em ferramentas offline
-  document.getElementById('tools-nav').addEventListener('click', e => {
+  $('tools-nav').addEventListener('click', e => {
     const link = e.target.closest('.tool-link');
     if (!link) return;
     const row = link.closest('.tool-row');
@@ -862,7 +762,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Botões de lançar ferramenta
-  document.getElementById('tools-nav').addEventListener('click', async e => {
+  $('tools-nav').addEventListener('click', async e => {
     const btn = e.target.closest('.tool-launch');
     if (!btn) return;
     const tool = btn.dataset.tool;
@@ -881,16 +781,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  document.getElementById('search').addEventListener('input', e => {
+  $('search').addEventListener('input', e => {
     searchQuery = e.target.value;
     render();
   });
 
-  document.getElementById('btn-novo').addEventListener('click', () => openModal());
+  $('btn-novo').addEventListener('click', () => openModal());
 
-  document.getElementById('modal-close').addEventListener('click', closeModal);
-  document.getElementById('btn-cancelar').addEventListener('click', closeModal);
-  document.getElementById('modal-overlay').addEventListener('click', e => {
+  $('modal-close').addEventListener('click', closeModal);
+  $('btn-cancelar').addEventListener('click', closeModal);
+  $('modal-overlay').addEventListener('click', e => {
     if (e.target.id === 'modal-overlay') closeModal();
   });
 
@@ -898,16 +798,16 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Escape') closeModal();
   });
 
-  document.getElementById('modal-form').addEventListener('submit', async e => {
+  $('modal-form').addEventListener('submit', async e => {
     e.preventDefault();
     const body = {
-      nome:     document.getElementById('f-nome').value.trim(),
-      empresa:  document.getElementById('f-empresa').value.trim(),
-      telefone: document.getElementById('f-telefone').value.trim(),
-      email:    document.getElementById('f-email').value.trim(),
-      valor:    document.getElementById('f-valor').value.trim(),
-      coluna:   document.getElementById('f-coluna').value,
-      notas:    document.getElementById('f-notas').value.trim(),
+      nome:     $('f-nome').value.trim(),
+      empresa:  $('f-empresa').value.trim(),
+      telefone: $('f-telefone').value.trim(),
+      email:    $('f-email').value.trim(),
+      valor:    $('f-valor').value.trim(),
+      coluna:   $('f-coluna').value,
+      notas:    $('f-notas').value.trim(),
     };
     if (editingId) {
       await api('PUT', `/api/cards/${editingId}`, body);

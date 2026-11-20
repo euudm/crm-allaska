@@ -67,15 +67,15 @@
 
       <div class="sidebar-spacer"></div>
 
-      <div class="sidebar-section">ESTATÍSTICAS</div>
+      <div class="sidebar-section">NÚMEROS</div>
       <div id="stats">
         <div class="stat-item">
           <span class="stat-label">Leads ativos</span>
           <span class="stat-value" id="stat-ativos">0</span>
         </div>
         <div class="stat-item">
-          <span class="stat-label">Em negociação</span>
-          <span class="stat-value stat-yellow" id="stat-nego">0</span>
+          <span class="stat-label">Esperando você</span>
+          <span class="stat-value stat-rosa" id="stat-voce">0</span>
         </div>
         <div class="stat-item">
           <span class="stat-label">Fechados</span>
@@ -88,8 +88,8 @@
     <main id="main">
       <header id="top-bar">
         <div class="topbar-left">
-          <h1>Pipeline de Vendas</h1>
-          <span id="total-badge">0 leads</span>
+          <h1>O que fazer agora</h1>
+          <span id="total-badge">0 ativos</span>
         </div>
         <div class="topbar-right">
           <div class="search-wrap">
@@ -100,24 +100,21 @@
         </div>
       </header>
 
-      <!-- Etapas da operação (Kaptar -> resposta -> site -> proposta) + PARAR TUDO -->
-      <section id="etapas">
-        <ol class="etapas-trilha" id="etapas-trilha"></ol>
-        <div class="etapas-controle">
-          <span class="etapas-estado" id="etapas-estado"></span>
+      <!-- Operação numa linha: qual leva olhar, estado do Kaptar/vigia, Começar leva e PARAR TUDO -->
+      <section id="ops">
+        <label class="ops-leva">
+          <span>Leva</span>
+          <select id="leva-sel" title="Mostrar só os leads de uma leva de disparo"></select>
+        </label>
+        <div class="ops-estado" id="ops-estado"></div>
+        <div class="ops-acoes">
           <button type="button" id="btn-comecar" class="btn-comecar" title="Dispara uma leva pela automação do Kaptar">▶ Começar leva</button>
           <button type="button" id="btn-parar" class="btn-parar" title="Fecha o Kaptar e trava todo envio do prospector">■ PARAR TUDO</button>
           <button type="button" id="btn-retomar" class="btn-retomar hidden" title="Destrava o prospector (o Kaptar você abre à mão)">▶ Retomar</button>
         </div>
       </section>
 
-      <!-- Levas de disparo: cada vez que o Kaptar dispara vira uma aba; "Todas" junta tudo -->
-      <section id="levas">
-        <span class="levas-rotulo">Levas</span>
-        <div class="levas-lista" id="levas-lista"></div>
-      </section>
-
-      <!-- Placar de resposta do prospector (WhatsApp do Kaptar) -->
+      <!-- Placar de resposta do prospector: uma linha, abre os detalhes no clique -->
       <section id="placar">
         <div class="placar-topo">
           <button id="placar-toggle" type="button">Placar de resposta</button>
@@ -131,7 +128,8 @@
         <div class="placar-corpo"></div>
       </section>
 
-      <div id="kanban"></div>
+      <!-- A lista: esperando você, esperando o lead, em negócio, encerrados -->
+      <div id="lista"></div>
     </main>
   </div>
 
@@ -169,7 +167,7 @@
             <input type="text" id="f-valor" placeholder="R$ 2.500">
           </div>
           <div class="form-group">
-            <label>Coluna</label>
+            <label>Etapa</label>
             <select id="f-coluna">
               <option value="lead">Lead</option>
               <option value="contato">Contato feito</option>
@@ -231,7 +229,7 @@
     </div>
   </div>
 
-  <!-- Responder pelo WhatsApp do Kaptar (cards do prospector) -->
+  <!-- Responder pelo WhatsApp do Kaptar (leads do prospector) -->
   <div id="resp-overlay" class="hidden">
     <div id="resp">
       <div class="modal-header">
