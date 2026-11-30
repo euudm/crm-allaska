@@ -96,6 +96,7 @@
             <span class="search-icon">⌕</span>
             <input type="text" id="search" placeholder="Buscar cliente...">
           </div>
+          <button class="btn-secondary" id="btn-encerrar-todos" title="Manda todos os leads que estão na tela pra Encerrados (como Perdido)">Encerrar todos</button>
           <button class="btn-primary" id="btn-novo">+ Novo Lead</button>
         </div>
       </header>
@@ -130,6 +131,7 @@
       </section>
 
       <!-- A lista: esperando você, esperando o lead, em negócio, encerrados -->
+      <div id="fila-resp" class="hidden"></div>
       <div id="lista"></div>
     </main>
   </div>

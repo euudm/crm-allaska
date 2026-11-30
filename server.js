@@ -130,6 +130,19 @@ app.post('/api/prospector/enviar', async (req, res) => {
   }
 });
 
+// Fila de respostas (clicadas com o Kaptar disparando), na ordem em que saem. O CRM mostra a posição
+// lendo daqui, porque o aviso gravado no card é sobrescrito pelo vigia (30/11).
+app.get('/api/prospector/fila', async (req, res) => {
+  try {
+    const m = await manual();
+    let c = {};
+    try { c = JSON.parse(fs.readFileSync(ARQ_CAMPANHA, 'utf8').replace(/^﻿/, '')); } catch {}
+    const faltam = (c.alvos || []).filter(a => a.estado === 'espera').length;
+    res.json({ fila: m.filaManual().map((x, i) => ({ pos: i + 1, tel: x.tel, quando: x.quando, tentativas: x.tentativas || 0, ultimoErro: x.ultimoErro || '' })),
+      kaptarDisparando: m.kaptarDisparando(), faltamNaLeva: faltam });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 /** Atualiza o card depois de um envio (mensagens) ou só o aviso (mensagens = null). */
 function marcarCardEnviado(tel, mensagens, aviso) {
   const data = load();

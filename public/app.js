@@ -38,6 +38,15 @@ let editingId = null;
 let searchQuery = '';
 const $ = (id) => document.getElementById(id);
 
+// Fecha a janela só se o clique COMEÇOU e TERMINOU no fundo escuro. Antes, selecionar o texto da mensagem
+// e soltar o mouse fora da caixa contava como clique no fundo e fechava a janela (Diego, 23/11).
+function fecharNoFundo(idFundo, fechar) {
+  const fundo = $(idFundo);
+  let comecouNoFundo = false;
+  fundo.addEventListener('mousedown', e => { comecouNoFundo = e.target === fundo; });
+  fundo.addEventListener('click', e => { if (comecouNoFundo && e.target === fundo) fechar(); comecouNoFundo = false; });
+}
+
 // Linhas abertas e blocos recolhidos ficam guardados (a lista se redesenha a cada 10 s).
 const cardsAbertos = new Set();
 const gruposFechados = new Set((() => {
@@ -58,13 +67,40 @@ async function api(method, path, body) {
 // ── LOAD & RENDER ────────────────────────────────────────────
 // Só redesenha quando algo mudou: a lista atualiza a cada 10 s e não pode ficar piscando nem pular a rolagem.
 let assinaturaQuadro = '';
+// Respostas na fila (clicou em Responder com o Kaptar disparando). A posição vem da fila de verdade,
+// não do aviso do card, que o vigia sobrescreve (30/11).
+let filaResp = { fila: [], faltamNaLeva: 0, kaptarDisparando: false };
+const posNaFila = (c) => filaResp.fila.find(x => x.tel === telDig(c.telefone) || `zap-${x.tel}` === c.id);
+function textoFila() {
+  const f = filaResp.faltamNaLeva;
+  return filaResp.kaptarDisparando
+    ? `sai quando a leva do Kaptar terminar${f ? ` (faltam ${f} envio${f > 1 ? 's' : ''} dele)` : ''}`
+    : 'saindo agora, uma por vez';
+}
+function renderFila() {
+  const el = $('fila-resp');
+  if (!el) return;
+  if (!filaResp.fila.length) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  const nomeDo = (x) => {
+    const c = cards.find(k => k.id === `zap-${x.tel}`) || cards.find(k => telDig(k.telefone) === x.tel);
+    return c ? (c.nome || formatarTel(x.tel)) : formatarTel(x.tel);
+  };
+  el.classList.remove('hidden');
+  el.innerHTML = `<b>Fila de respostas</b><small>${esc(textoFila())}</small>
+    <ol>${filaResp.fila.map(x => `<li data-tel="${esc(x.tel)}"><span class="f-pos">${x.pos}º</span>${esc(nomeDo(x))}${x.tentativas ? ` <em title="${esc(x.ultimoErro)}">tentando de novo</em>` : ''}</li>`).join('')}</ol>`;
+}
 async function load() {
-  const data = await api('GET', '/api/pipeline');
+  const [data, fila] = await Promise.all([
+    api('GET', '/api/pipeline'),
+    api('GET', '/api/prospector/fila').catch(() => null),
+  ]);
   const novos = data.cards || [];
-  const assinatura = JSON.stringify(novos);
+  const novaFila = fila && Array.isArray(fila.fila) ? fila : { fila: [], faltamNaLeva: 0, kaptarDisparando: false };
+  const assinatura = JSON.stringify([novos, novaFila]);
   if (assinatura === assinaturaQuadro) return;
   assinaturaQuadro = assinatura;
   cards = novos;
+  filaResp = novaFila;
   render();
   updateStats();
   renderLevas();
@@ -101,6 +137,7 @@ function render() {
     </section>`;
   }).join('');
   lista.scrollTop = rolY;
+  renderFila();
 }
 
 // "11959737257" -> "(11) 95973-7257"
@@ -137,6 +174,8 @@ function desde(iso) {
 
 // O que vem agora com esse lead, tirado do aviso que o prospector grava no card.
 function proximoPasso(c) {
+  const nf = ehZap(c) && posNaFila(c);
+  if (nf) return `<span class="p-fila"><b>Na fila: ${nf.pos}º de ${filaResp.fila.length}</b> ${esc(textoFila())}</span>`;
   if (!ehZap(c)) return c.valor ? `<span class="p-valor">${esc(c.valor)}</span>` : '';
   if (c.quemFalouPorUltimo === 'nos') return '<span class="p-espera">aguardando ele responder</span>';
   const a = c.aviso || '';
@@ -775,7 +814,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('resp-cancelar').addEventListener('click', fecharResposta);
   $('resp-enviar').addEventListener('click', enviarResposta);
   $('resp-link').addEventListener('input', atualizarLink);
-  $('resp-overlay').addEventListener('click', e => { if (e.target.id === 'resp-overlay') fecharResposta(); });
+  fecharNoFundo('resp-overlay', fecharResposta);
   checkToolStatus();
   setInterval(checkToolStatus, 30000);
   carregarPlacar();
@@ -829,11 +868,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('btn-novo').addEventListener('click', () => openModal());
 
+  // Encerrar todos: leva pra "Perdido" (bloco Encerrados) todo lead que está na tela agora
+  // (respeita a aba de leva e a busca), menos os que já estão fechados ou perdidos.
+  $('btn-encerrar-todos').addEventListener('click', async () => {
+    const q = searchQuery.toLowerCase();
+    const alvo = cardsDaLeva()
+      .filter(c => !ENCERRADO.includes(c.coluna))
+      .filter(c => !q || [c.nome, c.empresa, c.email, c.telefone, c.cidade].join(' ').toLowerCase().includes(q));
+    if (!alvo.length) { showToast('Nenhum lead pra encerrar nesta tela.'); return; }
+    if (!confirm(`Mandar ${alvo.length} lead${alvo.length > 1 ? 's' : ''} pra Encerrados (como Perdido)?`)) return;
+    const btn = $('btn-encerrar-todos');
+    btn.disabled = true;
+    let feitos = 0;
+    for (const c of alvo) {
+      btn.textContent = `Encerrando ${++feitos}/${alvo.length}...`;
+      await api('PUT', `/api/cards/${encodeURIComponent(c.id)}`, { coluna: 'perdido' });
+    }
+    btn.disabled = false;
+    btn.textContent = 'Encerrar todos';
+    showToast(`${alvo.length} lead${alvo.length > 1 ? 's' : ''} movido${alvo.length > 1 ? 's' : ''} pra Encerrados.`);
+    await load();
+  });
+
   $('modal-close').addEventListener('click', closeModal);
   $('btn-cancelar').addEventListener('click', closeModal);
-  $('modal-overlay').addEventListener('click', e => {
-    if (e.target.id === 'modal-overlay') closeModal();
-  });
+  fecharNoFundo('modal-overlay', closeModal);
 
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeModal();

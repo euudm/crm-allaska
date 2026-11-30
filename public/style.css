@@ -661,6 +661,16 @@ body {
 .l-prox > span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .l-prox em { font-style: normal; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #4fd1c5; margin-right: 6px; }
 .p-voce { color: #ff8fb3; font-weight: 600; }
+.p-fila { color: #ffd32a; }
+.p-fila b { display: block; font-size: 13px; margin-bottom: 2px; }
+/* Fila de respostas: ordem em que as respostas clicadas vão sair */
+#fila-resp { margin: 14px 24px 0; padding: 10px 14px; border: 1px solid rgba(255,211,42,.35); background: rgba(255,211,42,.06); border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; }
+#fila-resp > b { color: #ffd32a; }
+#fila-resp > small { color: var(--muted); }
+#fila-resp ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+#fila-resp li { background: rgba(255,255,255,.04); border: 1px solid var(--border); border-radius: 7px; padding: 4px 9px; }
+#fila-resp li em { color: #ff8fb3; font-style: normal; font-size: 11.5px; }
+.f-pos { color: #ffd32a; font-weight: 700; margin-right: 6px; }
 .p-espera { color: #4a4a66; }
 .p-valor { color: var(--accent); font-weight: 700; }
 
