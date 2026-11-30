@@ -70,6 +70,16 @@ let assinaturaQuadro = '';
 // Respostas na fila (clicou em Responder com o Kaptar disparando). A posição vem da fila de verdade,
 // não do aviso do card, que o vigia sobrescreve (30/11).
 let filaResp = { fila: [], faltamNaLeva: 0, kaptarDisparando: false };
+// Já abordados pelo sistema antigo (jul-set): telefone de 11 dígitos -> "2026-07-02". Carrega uma vez.
+let jaAbordados = {};
+fetch('/api/prospector/ja-abordados').then(r => r.json()).then(j => { jaAbordados = j || {}; if (cards.length) render(); }).catch(() => {});
+function tagJaAbordado(c) {
+  const d = telDig(c.telefone).replace(/^55(?=\d{11}$)/, '');
+  const quando = jaAbordados[d];
+  if (!quando) return '';
+  const [a, m, dia] = quando.split('-');
+  return `<span class="tag-ja" title="O sistema de prospecção antigo já tinha mandado mensagem pra esse número">já abordado em ${dia}/${m}</span>`;
+}
 const posNaFila = (c) => filaResp.fila.find(x => x.tel === telDig(c.telefone) || `zap-${x.tel}` === c.id);
 function textoFila() {
   const f = filaResp.faltamNaLeva;
@@ -216,7 +226,7 @@ function renderLinha(c) {
   return `<div class="linha${aberto ? ' aberta' : ''}${fora ? ' fora' : ''}" data-id="${esc(c.id)}" data-coluna="${esc(c.coluna)}">
     <div class="l-quem">
       <b title="${esc(nomeCru)}">${esc(nome)}</b>
-      <small>${sub}${lv ? `<span class="tag-leva" title="${esc(nomeLeva(lv))}">Leva ${lv.numero}</span>` : ''}${mostraEtapa && etapa ? `<span class="tag-etapa" style="--cor:${etapa.cor}">${esc(etapa.label)}</span>` : ''}</small>
+      <small>${sub}${lv ? `<span class="tag-leva" title="${esc(nomeLeva(lv))}">Leva ${lv.numero}</span>` : ''}${zap ? tagJaAbordado(c) : ''}${mostraEtapa && etapa ? `<span class="tag-etapa" style="--cor:${etapa.cor}">${esc(etapa.label)}</span>` : ''}</small>
     </div>
     <div class="l-fala">${fala}</div>
     <div class="l-prox">${proximoPasso(c)}</div>

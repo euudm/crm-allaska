@@ -645,6 +645,7 @@ body {
 .l-quem { min-width: 0; }
 .l-quem b { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .l-quem small { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tag-ja { font-size: 10px; font-weight: 600; color: #ff9f43; background: rgba(255,159,67,.14); border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
 .tag-leva { font-size: 10px; font-weight: 600; color: #8fa2ff; background: rgba(124,111,247,.14); border-radius: 4px; padding: 1px 6px; }
 .tag-etapa { font-size: 10px; font-weight: 600; color: var(--cor); background: color-mix(in srgb, var(--cor) 14%, transparent); border-radius: 4px; padding: 1px 6px; }
 

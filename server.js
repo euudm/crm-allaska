@@ -143,6 +143,15 @@ app.get('/api/prospector/fila', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Quem o sistema de prospecção antigo (Python, jul-set) já tinha abordado: telefone (11 dígitos) -> data.
+// O CRM marca "já abordado em 02/07" no lead. Lista gerada em 30/11 a partir dos bancos dele.
+app.get('/api/prospector/ja-abordados', (req, res) => {
+  const j = lerJsonSeguro(path.join(PROSPECTOR_DADOS, 'ja-abordados-antigo.json')) || {};
+  const out = {};
+  for (const [tel, v] of Object.entries(j.enviados || {})) out[tel] = String(v.data || '').slice(0, 10);
+  res.json(out);
+});
+
 /** Atualiza o card depois de um envio (mensagens) ou só o aviso (mensagens = null). */
 function marcarCardEnviado(tel, mensagens, aviso) {
   const data = load();
