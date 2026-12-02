@@ -89,13 +89,16 @@ app.post('/api/prospector/card', (req, res) => {
     telefone: tel, previa: b.previa || '', quemFalouPorUltimo: b.quemFalouPorUltimo || '', tipo: b.tipo || '',
     respondeuEm: b.respondeuEm || '', contatadoEm: b.contatadoEm || '', instagram: b.instagram || '', mapsUrl: b.mapsUrl || '',
     cidade: b.cidade || '', aviso: b.aviso || '', siteUrl: b.siteUrl || (card && card.siteUrl) || '',
+    ramo: b.ramo || (card && card.ramo) || '', // 'flor' ou 'luta': qual roteiro e qual aba do CRM (02/12)
   };
   if (!card) {
     card = { id, coluna: b.coluna || 'respondeu', email: '', valor: '', notas: '', criado: new Date().toISOString(), ...dados };
     data.cards.push(card);
   } else {
     Object.assign(card, dados);
-    if (b.forcarColuna && b.coluna) card.coluna = b.coluna;
+    // "Retomar depois": o vigia só tira o card de lá se o lead mandou mensagem nova depois que o Diego guardou.
+    const guardado = card.coluna === 'depois' && !(b.quemFalouPorUltimo === 'lead' && b.ultimaRespostaEm && card.depoisDesde && b.ultimaRespostaEm > card.depoisDesde);
+    if (b.forcarColuna && b.coluna && !guardado) card.coluna = b.coluna;
   }
   save(data);
   res.json(card);
@@ -116,6 +119,12 @@ app.post('/api/prospector/enviar', async (req, res) => {
   if (!tel || !mensagens.length) return res.status(400).json({ error: 'sem telefone ou sem mensagem' });
   try {
     const m = await manual();
+    // "Pôr na fila": guarda pra sair junto com as outras quando o Diego clicar em "Disparar fila".
+    if (req.body.segurar) {
+      const pos = m.enfileirar(tel, mensagens, { segurar: true });
+      marcarCardEnviado(tel, null, `Na fila (${pos}º), esperando você clicar em "Disparar fila". Guardada em ${new Date().toLocaleString('pt-BR')}.`);
+      return res.json({ ok: true, fila: pos, segurada: true });
+    }
     // Kaptar disparando uma leva: não digita junto com ele. Guarda e sai quando a leva terminar.
     if (m.kaptarDisparando()) {
       const pos = m.enfileirar(tel, mensagens);
@@ -138,9 +147,50 @@ app.get('/api/prospector/fila', async (req, res) => {
     let c = {};
     try { c = JSON.parse(fs.readFileSync(ARQ_CAMPANHA, 'utf8').replace(/^﻿/, '')); } catch {}
     const faltam = (c.alvos || []).filter(a => a.estado === 'espera').length;
-    res.json({ fila: m.filaManual().map((x, i) => ({ pos: i + 1, tel: x.tel, quando: x.quando, tentativas: x.tentativas || 0, ultimoErro: x.ultimoErro || '' })),
-      kaptarDisparando: m.kaptarDisparando(), faltamNaLeva: faltam });
+    res.json({ fila: m.filaManual().map((x, i) => ({ pos: i + 1, tel: x.tel, quando: x.quando, tentativas: x.tentativas || 0, ultimoErro: x.ultimoErro || '',
+        segurada: !!x.segurada, texto: (x.mensagens || []).join(' / ') })),
+      enviando: m.enviandoAgora(), kaptarDisparando: m.kaptarDisparando(), faltamNaLeva: faltam });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Disparar fila: solta as respostas guardadas com "Pôr na fila". Saem uma por vez, na ordem da fila
+// (a cada 20 s o servidor manda a próxima; com o Kaptar disparando, esperam a leva terminar).
+app.post('/api/prospector/fila/disparar', async (req, res) => {
+  try {
+    const m = await manual();
+    const n = m.liberarFila();
+    m.filaManual().forEach((x, i) => marcarCardEnviado(x.tel, null, `Na fila (${i + 1}º): disparada, saindo uma por vez.`));
+    res.json({ ok: true, liberadas: n });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+app.post('/api/prospector/fila/mover', async (req, res) => {
+  try { res.json({ ok: (await manual()).moverNaFila(req.body.tel, Number(req.body.dir)) }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+app.post('/api/prospector/fila/tirar', async (req, res) => {
+  try {
+    const tel = String(req.body.tel || '').replace(/\D/g, '');
+    const ok = (await manual()).tirarDaFila(tel);
+    if (ok) marcarCardEnviado(tel, null, 'Tirada da fila: nada foi enviado.');
+    res.json({ ok, error: ok ? undefined : 'essa já está sendo enviada agora' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// "Acompanhar número" (01/12): lead prospectado à mão no WhatsApp do Kaptar, fora do Kaptar. Vai pra
+// prospector/dados/manuais.json; o vigia junta com os leads do Kaptar e cria o card quando ele responder.
+// contatadoEm = desde quando contar resposta (padrão: hoje 00:00, pra pegar o que ele já respondeu hoje).
+app.post('/api/prospector/acompanhar', (req, res) => {
+  const b = req.body || {};
+  let tel = String(b.tel || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  if (!/^\d{10,11}$/.test(tel)) return res.status(400).json({ error: 'telefone inválido: use DDD + número' });
+  const arq = path.join(PROSPECTOR_DADOS, 'manuais.json');
+  const j = lerJsonSeguro(arq) || {};
+  const ini = new Date(); ini.setHours(0, 0, 0, 0);
+  const desde = b.desde ? new Date(b.desde + 'T00:00:00') : ini;
+  j[tel] = { nome: String(b.nome || '').trim(), nicho: String(b.nicho || '').trim(), cidade: String(b.cidade || '').trim(),
+    contatadoEm: (isNaN(desde) ? ini : desde).toISOString(), adicionadoEm: new Date().toISOString() };
+  fs.writeFileSync(arq, JSON.stringify(j, null, 2));
+  res.json({ ok: true, tel });
 });
 
 // Quem o sistema de prospecção antigo (Python, jul-set) já tinha abordado: telefone (11 dígitos) -> data.

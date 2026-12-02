@@ -97,12 +97,17 @@
             <input type="text" id="search" placeholder="Buscar cliente...">
           </div>
           <button class="btn-secondary" id="btn-encerrar-todos" title="Manda todos os leads que estão na tela pra Encerrados (como Perdido)">Encerrar todos</button>
+          <button class="btn-secondary" id="btn-acompanhar" title="Lead que você chamou à mão no WhatsApp do Kaptar: o vigia passa a acompanhar e cria o card quando ele responder">Acompanhar número</button>
           <button class="btn-primary" id="btn-novo">+ Novo Lead</button>
         </div>
       </header>
 
       <!-- Operação numa linha: qual leva olhar, estado do Kaptar/vigia, Começar leva e PARAR TUDO -->
       <section id="ops">
+        <div class="ramo-abas" id="ramo-abas" role="tablist" title="Cada ramo tem as levas e os leads dele, sem misturar">
+          <button type="button" class="ramo-aba" data-ramo="luta">Luta</button>
+          <button type="button" class="ramo-aba" data-ramo="flor">Floricultura</button>
+        </div>
         <div class="ops-leva" id="leva-drop">
           <span>Leva</span>
           <button type="button" id="leva-btn" class="leva-btn" title="Mostrar só os leads de uma leva de disparo"></button>
@@ -181,6 +186,7 @@
               <option value="negociando">Negociando</option>
               <option value="fechado">Fechado</option>
               <option value="perdido">Perdido</option>
+              <option value="depois">Retomar depois</option>
             </select>
           </div>
         </div>
@@ -193,6 +199,76 @@
           <button type="submit" class="btn-primary" id="btn-salvar">Salvar</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Acompanhar número: lead chamado à mão no WhatsApp do Kaptar -->
+  <div id="aco-overlay" class="hidden">
+    <div id="aco">
+      <div class="modal-header">
+        <h2>Acompanhar número</h2>
+        <button class="modal-close" id="aco-fechar">×</button>
+      </div>
+      <div class="resp-corpo">
+        <p class="resp-nota">Pra quem você chamou à mão no WhatsApp do Kaptar. O vigia passa a acompanhar esse número: quando ele responder, aparece aqui como os outros.</p>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Telefone (com DDD)</label>
+            <input type="text" id="aco-tel" placeholder="11 97986-3124">
+          </div>
+          <div class="form-group">
+            <label>Nome</label>
+            <input type="text" id="aco-nome" placeholder="Academia Vibefit">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Cidade (opcional)</label>
+            <input type="text" id="aco-cidade">
+          </div>
+          <div class="form-group">
+            <label>Chamou em</label>
+            <input type="date" id="aco-desde">
+          </div>
+        </div>
+        <p class="resp-erro" id="aco-erro"></p>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="aco-cancelar">Cancelar</button>
+          <button type="button" class="btn-primary" id="aco-salvar">Acompanhar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Retomar depois: guarda o lead até a data combinada -->
+  <div id="dep-overlay" class="hidden">
+    <div id="dep">
+      <div class="modal-header">
+        <h2>Retomar depois</h2>
+        <button class="modal-close" id="dep-fechar">×</button>
+      </div>
+      <div class="resp-corpo">
+        <p class="dep-quem" id="dep-nome"></p>
+        <div class="form-group">
+          <label>Quando chamar de novo</label>
+          <input type="date" id="dep-data">
+          <div id="dep-atalhos">
+            <button type="button" data-at="semana">+1 semana</button>
+            <button type="button" data-at="15">+15 dias</button>
+            <button type="button" data-at="mes">Início do mês que vem</button>
+            <button type="button" data-at="jan">Janeiro</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Lembrete (opcional)</label>
+          <input type="text" id="dep-nota" maxlength="200" placeholder="ex.: pediu pra chamar depois das férias">
+        </div>
+        <p class="resp-erro" id="dep-erro"></p>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="dep-cancelar">Cancelar</button>
+          <button type="button" class="btn-primary" id="dep-salvar">Guardar</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -261,7 +337,8 @@
         <p class="resp-erro" id="resp-erro"></p>
         <div class="modal-footer">
           <button type="button" class="btn-secondary" id="resp-cancelar">Cancelar</button>
-          <button type="button" class="btn-primary" id="resp-enviar">Enviar pelo WhatsApp</button>
+          <button type="button" class="btn-secondary" id="resp-fila" title="Guarda essa resposta. Quando você clicar em &quot;Disparar fila&quot;, saem todas, uma por vez, na ordem da fila">Pôr na fila</button>
+          <button type="button" class="btn-primary" id="resp-enviar">Enviar agora</button>
         </div>
       </div>
     </div>

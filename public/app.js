@@ -10,24 +10,35 @@ const COLUNAS = [
   { id: 'negociando', label: 'Negociando',       cor: '#ffd32a' },
   { id: 'fechado',    label: 'Fechado',          cor: '#0be881' },
   { id: 'perdido',    label: 'Perdido',          cor: '#ff5e57' },
+  { id: 'depois',     label: 'Retomar depois',   cor: '#b388ff' },
 ];
 const NEGOCIO = ['site', 'proposta', 'negociando'];
 const ENCERRADO = ['fechado', 'perdido'];
 const MOVER_PRA = [
-  ['respondeu', 'Voltar pra conversa'], ['site', 'Site pronto'], ['proposta', 'Proposta enviada'],
+  ['respondeu', 'Voltar pra conversa'], ['depois', 'Retomar depois (com data)'], ['site', 'Site pronto'], ['proposta', 'Proposta enviada'],
   ['negociando', 'Negociando'], ['fechado', 'Fechado'], ['perdido', 'Perdido'],
 ];
+
+// "Retomar depois" (01/12): lead que pediu pra falar mais pra frente. Fica guardado até a data;
+// no dia (ou se ele mandar mensagem antes) volta pro "Esperando você" com o lembrete.
+const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const ddmm = (iso) => { const [, m, d] = String(iso || '').split('-'); return d ? `${d}/${m}` : ''; };
+const venceu = (c) => !!c.retomarEm && c.retomarEm <= hojeISO();
+const falouDepois = (c) => c.quemFalouPorUltimo === 'lead' && c.depoisDesde && c.respondeuEm && c.respondeuEm > c.depoisDesde;
+const guardado = (c) => c.coluna === 'depois' && !venceu(c) && !falouDepois(c);
 
 const GRUPOS = [
   { id: 'voce',    titulo: 'Esperando você',   dica: 'ele falou por último',                          vazio: 'Ninguém esperando você agora.' },
   { id: 'lead',    titulo: 'Esperando o lead', dica: 'você falou por último',                         vazio: 'Nenhuma conversa esperando o lead.' },
   { id: 'negocio', titulo: 'Em negócio',       dica: 'site pronto, proposta, negociando e leads cadastrados à mão', vazio: 'Nenhum lead em negócio ainda.' },
+  { id: 'depois',  titulo: 'Retomar depois',   dica: 'pediram pra falar mais pra frente; no dia voltam pro "Esperando você"', vazio: 'Ninguém guardado pra depois.' },
   { id: 'fim',     titulo: 'Encerrados',       dica: 'fechados e perdidos',                           vazio: 'Nada encerrado.' },
 ];
 
 const ehZap = (c) => c.origem === 'kaptar' || String(c.id).startsWith('zap-');
 function grupoDo(c) {
   if (ENCERRADO.includes(c.coluna)) return 'fim';
+  if (c.coluna === 'depois') return guardado(c) ? 'depois' : 'voce';
   if (ehZap(c) && c.quemFalouPorUltimo !== 'nos') return 'voce';
   if (ehZap(c) && !NEGOCIO.includes(c.coluna)) return 'lead';
   return 'negocio';
@@ -81,12 +92,16 @@ function tagJaAbordado(c) {
   return `<span class="tag-ja" title="O sistema de prospecção antigo já tinha mandado mensagem pra esse número">já abordado em ${dia}/${m}</span>`;
 }
 const posNaFila = (c) => filaResp.fila.find(x => x.tel === telDig(c.telefone) || `zap-${x.tel}` === c.id);
-function textoFila() {
+function textoFila(item) {
+  if (item && item.segurada) return 'esperando você clicar em "Disparar fila"';
+  if (item && filaResp.enviando === item.tel) return 'sendo enviada agora';
   const f = filaResp.faltamNaLeva;
   return filaResp.kaptarDisparando
     ? `sai quando a leva do Kaptar terminar${f ? ` (faltam ${f} envio${f > 1 ? 's' : ''} dele)` : ''}`
     : 'saindo agora, uma por vez';
 }
+// Fila de respostas (01/12): "Pôr na fila" guarda; as setas mudam a ordem; "Disparar fila" manda todas,
+// uma por vez, de cima pra baixo.
 function renderFila() {
   const el = $('fila-resp');
   if (!el) return;
@@ -95,9 +110,26 @@ function renderFila() {
     const c = cards.find(k => k.id === `zap-${x.tel}`) || cards.find(k => telDig(k.telefone) === x.tel);
     return c ? (c.nome || formatarTel(x.tel)) : formatarTel(x.tel);
   };
+  const n = filaResp.fila.length;
+  const seguradas = filaResp.fila.filter(x => x.segurada).length;
+  const resumo = seguradas
+    ? `${seguradas} guardada${seguradas > 1 ? 's' : ''}${seguradas < n ? `, ${n - seguradas} já saindo` : ''}. Ajuste a ordem e clique em disparar.`
+    : textoFila();
   el.classList.remove('hidden');
-  el.innerHTML = `<b>Fila de respostas</b><small>${esc(textoFila())}</small>
-    <ol>${filaResp.fila.map(x => `<li data-tel="${esc(x.tel)}"><span class="f-pos">${x.pos}º</span>${esc(nomeDo(x))}${x.tentativas ? ` <em title="${esc(x.ultimoErro)}">tentando de novo</em>` : ''}</li>`).join('')}</ol>`;
+  el.innerHTML = `<b>Fila de respostas</b><small>${esc(resumo)}</small>
+    ${seguradas ? `<button type="button" class="btn-primary f-disparar" data-f="disparar">Disparar fila (${seguradas})</button>` : ''}
+    <ol>${filaResp.fila.map((x, i) => {
+      const agora = filaResp.enviando === x.tel;
+      return `<li data-tel="${esc(x.tel)}" class="${x.segurada ? 'segurada' : 'saindo'}${agora ? ' agora' : ''}" title="${esc(x.texto || '')}">
+        <span class="f-pos">${x.pos}º</span><span class="f-nome">${esc(nomeDo(x))}</span>
+        ${agora ? '<em>enviando...</em>' : x.segurada ? '' : '<em>vai sair</em>'}${x.tentativas ? ` <em title="${esc(x.ultimoErro)}">tentando de novo</em>` : ''}
+        <span class="f-acoes">
+          <button type="button" data-f="sobe" title="Subir" ${i === 0 || agora ? 'disabled' : ''}>▲</button>
+          <button type="button" data-f="desce" title="Descer" ${i === n - 1 || agora ? 'disabled' : ''}>▼</button>
+          <button type="button" data-f="tirar" title="Tirar da fila (não envia)" ${agora ? 'disabled' : ''}>✕</button>
+        </span>
+      </li>`;
+    }).join('')}</ol>`;
 }
 async function load() {
   const [data, fila] = await Promise.all([
@@ -105,7 +137,7 @@ async function load() {
     api('GET', '/api/prospector/fila').catch(() => null),
   ]);
   const novos = data.cards || [];
-  const novaFila = fila && Array.isArray(fila.fila) ? fila : { fila: [], faltamNaLeva: 0, kaptarDisparando: false };
+  const novaFila = fila && Array.isArray(fila.fila) ? fila : { fila: [], faltamNaLeva: 0, kaptarDisparando: false, enviando: '' };
   const assinatura = JSON.stringify([novos, novaFila]);
   if (assinatura === assinaturaQuadro) return;
   assinaturaQuadro = assinatura;
@@ -121,7 +153,9 @@ const tempo = (c) => new Date(c.respondeuEm || c.criado || 0).getTime();
 function render() {
   const lista = $('lista');
   const q = searchQuery.toLowerCase();
-  const base = cardsDaLeva();
+  // Os guardados pra depois aparecem em qualquer aba de leva (senão somem quando a leva sai da tela).
+  const daLeva = cardsDaLeva();
+  const base = daLeva.concat(cards.filter(c => c.coluna === 'depois' && doRamo(c) && !daLeva.includes(c)));
   const visiveis = q
     ? base.filter(c => [c.nome, c.empresa, c.email, c.telefone, c.cidade].join(' ').toLowerCase().includes(q))
     : base;
@@ -134,6 +168,7 @@ function render() {
   por.lead.sort((a, b) => tempo(a) - tempo(b));
   por.negocio.sort((a, b) => tempo(b) - tempo(a));
   por.fim.sort((a, b) => tempo(b) - tempo(a));
+  por.depois.sort((a, b) => String(a.retomarEm || '9').localeCompare(String(b.retomarEm || '9')));
 
   const rolY = lista.scrollTop;
   lista.innerHTML = GRUPOS.map(g => {
@@ -185,7 +220,13 @@ function desde(iso) {
 // O que vem agora com esse lead, tirado do aviso que o prospector grava no card.
 function proximoPasso(c) {
   const nf = ehZap(c) && posNaFila(c);
-  if (nf) return `<span class="p-fila"><b>Na fila: ${nf.pos}º de ${filaResp.fila.length}</b> ${esc(textoFila())}</span>`;
+  if (nf) return `<span class="p-fila"><b>Na fila: ${nf.pos}º de ${filaResp.fila.length}</b> ${esc(textoFila(nf))}</span>`;
+  if (c.coluna === 'depois') {
+    const nota = c.notaDepois ? ` <em>${esc(c.notaDepois)}</em>` : '';
+    if (falouDepois(c)) return `<span class="p-voce">mandou mensagem antes da data combinada (${ddmm(c.retomarEm)})${nota}</span>`;
+    if (venceu(c)) return `<span class="p-voce"><b>Dia de retomar</b> (combinado pra ${ddmm(c.retomarEm)})${nota}</span>`;
+    return `<span class="p-depois"><b>Retomar em ${ddmm(c.retomarEm) || '?'}</b>${nota}</span>`;
+  }
   if (!ehZap(c)) return c.valor ? `<span class="p-valor">${esc(c.valor)}</span>` : '';
   if (c.quemFalouPorUltimo === 'nos') return '<span class="p-espera">aguardando ele responder</span>';
   const a = c.aviso || '';
@@ -206,7 +247,7 @@ function renderLinha(c) {
   const tel = c.telefone && nomeCru.replace(/\D/g, '') !== telDig(c.telefone) ? formatarTel(c.telefone) : '';
   const lv = zap ? levaDoTel(c.telefone) : null;
   const etapa = COLUNAS.find(x => x.id === c.coluna);
-  const mostraEtapa = !zap || NEGOCIO.includes(c.coluna) || ENCERRADO.includes(c.coluna);
+  const mostraEtapa = !zap || NEGOCIO.includes(c.coluna) || ENCERRADO.includes(c.coluna) || (c.coluna === 'depois' && !guardado(c));
   const fora = c.coluna === 'comvoce' && c.quemFalouPorUltimo !== 'nos';
   const nossa = c.quemFalouPorUltimo === 'nos';
 
@@ -226,7 +267,7 @@ function renderLinha(c) {
   return `<div class="linha${aberto ? ' aberta' : ''}${fora ? ' fora' : ''}" data-id="${esc(c.id)}" data-coluna="${esc(c.coluna)}">
     <div class="l-quem">
       <b title="${esc(nomeCru)}">${esc(nome)}</b>
-      <small>${sub}${lv ? `<span class="tag-leva" title="${esc(nomeLeva(lv))}">Leva ${lv.numero}</span>` : ''}${zap ? tagJaAbordado(c) : ''}${mostraEtapa && etapa ? `<span class="tag-etapa" style="--cor:${etapa.cor}">${esc(etapa.label)}</span>` : ''}</small>
+      <small>${sub}${zap ? `<span class="tag-ramo ${ramoDoCard(c)}" title="Roteiro de ${RAMO_NOME[ramoDoCard(c)].toLowerCase()}">${RAMO_NOME[ramoDoCard(c)]}</span>` : ''}${lv ?`<span class="tag-leva" title="${esc(nomeLeva(lv))}">Leva ${lv.numero}</span>` : ''}${zap ? tagJaAbordado(c) : ''}${mostraEtapa && etapa ? `<span class="tag-etapa" style="--cor:${etapa.cor}">${esc(etapa.label)}</span>` : ''}</small>
     </div>
     <div class="l-fala">${fala}</div>
     <div class="l-prox">${proximoPasso(c)}</div>
@@ -343,7 +384,8 @@ async function abrirResposta(id) {
   $('resp-antes').value = ''; $('resp-texto').value = '';
   $('resp-texto').placeholder = 'Carregando as respostas...';
   $('resp-erro').textContent = '';
-  $('resp-enviar').disabled = false; $('resp-enviar').textContent = 'Enviar pelo WhatsApp';
+  $('resp-enviar').disabled = false; $('resp-enviar').textContent = 'Enviar agora';
+  $('resp-fila').disabled = false; $('resp-fila').textContent = 'Pôr na fila';
   $('resp-overlay').classList.remove('hidden');
   const r = await api('GET', `/api/prospector/resposta/${respTel}`);
   if (r.error) { $('resp-erro').textContent = r.error; return; }
@@ -365,12 +407,12 @@ function atualizarLink() {
 }
 
 function fecharResposta() {
-  if ($('resp-enviar').disabled && $('resp-enviar').dataset.enviando) return; // não fecha no meio do envio
+  if (['resp-enviar', 'resp-fila'].some(id => $(id).disabled && $(id).dataset.enviando)) return; // não fecha no meio do envio
   $('resp-overlay').classList.add('hidden');
   respTel = null;
 }
 
-async function enviarResposta() {
+async function enviarResposta(segurar = false) {
   const antesVisivel = !$('resp-antes-grupo').classList.contains('hidden');
   const mensagens = [antesVisivel ? $('resp-antes').value : '', $('resp-texto').value].map(s => s.trim()).filter(Boolean);
   if (!mensagens.length) { $('resp-erro').textContent = 'Escreva alguma coisa antes de enviar.'; return; }
@@ -380,23 +422,27 @@ async function enviarResposta() {
   if (link && respCard && link !== respCard.siteUrl && mensagens.some(m => m.includes(link))) {
     await api('PUT', `/api/cards/${respCard.id}`, { siteUrl: link });
   }
-  const btn = $('resp-enviar');
-  btn.disabled = true; btn.dataset.enviando = '1';
-  btn.textContent = mensagens.length > 1 ? 'Enviando as 2 mensagens...' : 'Enviando...';
+  const btn = $(segurar ? 'resp-fila' : 'resp-enviar');
+  const outro = $(segurar ? 'resp-enviar' : 'resp-fila');
+  btn.disabled = true; outro.disabled = true; btn.dataset.enviando = '1';
+  btn.textContent = segurar ? 'Guardando...' : (mensagens.length > 1 ? 'Enviando as 2 mensagens...' : 'Enviando...');
   $('resp-erro').textContent = '';
   let r;
-  try { r = await api('POST', '/api/prospector/enviar', { tel: respTel, mensagens }); }
+  try { r = await api('POST', '/api/prospector/enviar', { tel: respTel, mensagens, segurar }); }
   catch (e) { r = { error: 'o CRM não respondeu: ' + e.message }; }
   delete btn.dataset.enviando;
+  outro.disabled = false;
   if (r.error) {
     btn.disabled = false; btn.textContent = 'Tentar de novo';
-    $('resp-erro').textContent = 'Não enviou: ' + r.error;
+    $('resp-erro').textContent = (segurar ? 'Não guardou: ' : 'Não enviou: ') + r.error;
     return;
   }
   fecharResposta();
-  showToast(r.fila
-    ? `O Kaptar está disparando a leva: a resposta ficou na fila (${r.fila}º) e sai sozinha quando ele terminar.`
-    : 'Resposta enviada no WhatsApp.');
+  showToast(r.segurada
+    ? `Guardada na fila (${r.fila}º). Clique em "Disparar fila" quando quiser mandar todas.`
+    : r.fila
+      ? `O Kaptar está disparando a leva: a resposta ficou na fila (${r.fila}º) e sai sozinha quando ele terminar.`
+      : 'Resposta enviada no WhatsApp.');
   load();
 }
 
@@ -471,16 +517,27 @@ let levas = [];
 let levaSel = (() => { try { return localStorage.getItem('levaSel') || 'todas'; } catch { return 'todas'; } })();
 const telDig = (t) => String(t || '').replace(/\D/g, '');
 
-const levaAtual = () => levas.find(l => l.id === levaSel) || null;
+// ── RAMO (02/12): Luta e Floricultura em abas separadas, cada uma com as levas e os leads dela.
+// O ramo vem do vigia (mesmo critério que escolhe o roteiro). Card antigo sem ramo: deduz pela categoria/nome.
+const RAMO_FLOR = /floricultura|florista|\bflores\b|\bflor\b|loja de flor|buqu[eê]/i;
+const RAMO_NOME = { luta: 'Luta', flor: 'Floricultura' };
+const ramoDoCard = (c) => c.ramo || (RAMO_FLOR.test(`${c.empresa || ''} ${c.nome || ''}`) ? 'flor' : 'luta');
+let ramoSel = (() => { try { return localStorage.getItem('ramoSel') === 'flor' ? 'flor' : 'luta'; } catch { return 'luta'; } })();
+// Card feito à mão (sem ser do WhatsApp do Kaptar) fica na aba Luta, onde sempre esteve.
+const doRamo = (c, r = ramoSel) => (ehZap(c) ? ramoDoCard(c) === r : r === 'luta');
+const levasDoRamo = () => levas.filter(l => (l.ramo || 'luta') === ramoSel);
+
+const levaAtual = () => levasDoRamo().find(l => l.id === levaSel) || null;
 const levaDoTel = (tel) => { const t = telDig(tel); return levas.find(l => l.tels.includes(t)) || null; };
 function nomeLeva(l) {
   return `Leva ${l.numero} · ${quando(l.inicio)}${l.cidades.length ? ' · ' + l.cidades.join(', ') : ''}`;
 }
-/** Leads visíveis na leva escolhida (em "Todas", tudo; numa leva, só os leads dela). */
+/** Leads visíveis no ramo e na leva escolhida (em "Todas", tudo do ramo; numa leva, só os leads dela). */
 function cardsDaLeva() {
   const l = levaAtual();
-  if (!l) return cards;
-  return cards.filter(c => l.tels.includes(telDig(c.telefone)) && String(c.id).startsWith('zap-'));
+  const base = cards.filter(c => doRamo(c));
+  if (!l) return base;
+  return base.filter(c => l.tels.includes(telDig(c.telefone)) && String(c.id).startsWith('zap-'));
 }
 
 async function carregarLevas() {
@@ -489,6 +546,25 @@ async function carregarLevas() {
   if (levaSel !== 'todas' && !levaAtual()) levaSel = 'todas';
   renderLevas();
   render();
+}
+
+function escolherRamo(r) {
+  if (r !== 'luta' && r !== 'flor') return;
+  ramoSel = r;
+  levaSel = 'todas'; // a leva escolhida era do outro ramo
+  try { localStorage.setItem('ramoSel', r); localStorage.setItem('levaSel', 'todas'); } catch {}
+  renderLevas(); render();
+}
+
+function renderRamos() {
+  const el = $('ramo-abas');
+  if (!el) return;
+  el.querySelectorAll('.ramo-aba').forEach(b => {
+    const r = b.dataset.ramo;
+    const esp = cards.filter(c => doRamo(c, r) && grupoDo(c) === 'voce').length;
+    b.setAttribute('aria-selected', String(r === ramoSel));
+    b.innerHTML = `${RAMO_NOME[r]}${esp ? `<span class="ra-esp" title="esperando você">${esp}</span>` : ''}`;
+  });
 }
 
 function escolherLeva(id) {
@@ -501,10 +577,12 @@ function escolherLeva(id) {
 // Só reescreve quando muda, pra não piscar com a lista aberta.
 let assinaturaLevas = '';
 function renderLevas() {
+  renderRamos();
+  const levas = levasDoRamo(); // daqui pra baixo, só as levas do ramo escolhido
   const esperandoNa = (l) => cards.filter(c => l.tels.includes(telDig(c.telefone)) && grupoDo(c) === 'voce').length;
   const total = levas.reduce((s, l) => s + l.chamados, 0);
   const totalResp = levas.reduce((s, l) => s + l.responderam, 0);
-  const totalEsp = cards.filter(c => grupoDo(c) === 'voce').length;
+  const totalEsp = cards.filter(c => doRamo(c) && grupoDo(c) === 'voce').length;
   const pct = (r, c) => (c ? Math.round(r / c * 100) : 0);
   const quandoLeva = (l) => {
     const d = new Date(l.inicio);
@@ -780,17 +858,55 @@ function ligarLista() {
     const id = sel.closest('.linha').dataset.id;
     const destino = COLUNAS.find(x => x.id === sel.value);
     sel.blur();
-    await api('PUT', `/api/cards/${id}`, { coluna: sel.value });
+    if (sel.value === 'depois') { sel.value = ''; abrirDepois(id); return; }
+    await api('PUT', `/api/cards/${id}`, { coluna: sel.value, retomarEm: '', depoisDesde: '', notaDepois: '' });
     showToast(`Movido pra "${destino ? destino.label : sel.value}".`);
     await load();
   });
+}
+
+// ── RETOMAR DEPOIS ───────────────────────────────────────────
+let depoisId = null;
+function abrirDepois(id) {
+  depoisId = id;
+  const c = cards.find(k => k.id === id) || {};
+  const d = new Date(); d.setDate(d.getDate() + 7);
+  const padrao = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  $('dep-nome').textContent = c.nome || formatarTel(c.telefone) || '';
+  $('dep-data').min = hojeISO();
+  $('dep-data').value = c.retomarEm && c.retomarEm > hojeISO() ? c.retomarEm : padrao;
+  $('dep-nota').value = c.notaDepois || '';
+  $('dep-erro').textContent = '';
+  $('dep-overlay').classList.remove('hidden');
+  setTimeout(() => $('dep-data').focus(), 50);
+}
+function fecharDepois() { $('dep-overlay').classList.add('hidden'); depoisId = null; }
+function atalhoDepois(tipo) {
+  const d = new Date();
+  if (tipo === 'semana') d.setDate(d.getDate() + 7);
+  else if (tipo === '15') d.setDate(d.getDate() + 15);
+  else if (tipo === 'mes') { d.setMonth(d.getMonth() + 1, 1); }
+  else if (tipo === 'jan') d.setFullYear(d.getFullYear() + (d.getMonth() === 0 && d.getDate() < 5 ? 0 : 1), 0, 5);
+  $('dep-data').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+async function salvarDepois() {
+  const data = $('dep-data').value;
+  if (!data) { $('dep-erro').textContent = 'Escolha a data.'; return; }
+  if (data <= hojeISO()) { $('dep-erro').textContent = 'A data tem que ser depois de hoje.'; return; }
+  await api('PUT', `/api/cards/${encodeURIComponent(depoisId)}`, {
+    coluna: 'depois', retomarEm: data, depoisDesde: new Date().toISOString(), notaDepois: $('dep-nota').value.trim(),
+  });
+  fecharDepois();
+  showToast(`Guardado pra retomar em ${ddmm(data)}.`);
+  await load();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   ligarLista();
   load().then(() => { focarCardDoLink(); carregarStatus(); carregarLevas(); });
   setInterval(carregarLevas, 60000);
-  $('leva-btn').addEventListener('click', () => abrirMenuLeva($('leva-menu').classList.contains('hidden')));
+  $('ramo-abas').addEventListener('click', e => { const b = e.target.closest('.ramo-aba'); if (b) escolherRamo(b.dataset.ramo); });
+  $('leva-btn').addEventListener('click',() => abrirMenuLeva($('leva-menu').classList.contains('hidden')));
   $('leva-menu').addEventListener('click', e => {
     const op = e.target.closest('.leva-op');
     if (!op) return;
@@ -822,7 +938,30 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('hashchange', focarCardDoLink);
   $('resp-fechar').addEventListener('click', fecharResposta);
   $('resp-cancelar').addEventListener('click', fecharResposta);
-  $('resp-enviar').addEventListener('click', enviarResposta);
+  $('resp-enviar').addEventListener('click', () => enviarResposta(false));
+  $('resp-fila').addEventListener('click', () => enviarResposta(true));
+  // Painel da fila: subir/descer, tirar e disparar.
+  $('fila-resp').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-f]');
+    if (!b || b.disabled) return;
+    const tel = b.closest('li') ? b.closest('li').dataset.tel : '';
+    b.disabled = true;
+    let r;
+    if (b.dataset.f === 'disparar') {
+      const n = filaResp.fila.filter(x => x.segurada).length;
+      if (!confirm(`Mandar as ${n} resposta${n > 1 ? 's' : ''} da fila agora? Saem uma por vez, na ordem da lista.`)) { b.disabled = false; return; }
+      r = await api('POST', '/api/prospector/fila/disparar');
+      if (!r.error) showToast(filaResp.kaptarDisparando ? 'Fila disparada. Começa assim que a leva do Kaptar terminar.' : 'Fila disparada: saindo uma por vez.');
+    } else if (b.dataset.f === 'tirar') {
+      if (!confirm('Tirar essa resposta da fila? Nada é enviado.')) { b.disabled = false; return; }
+      r = await api('POST', '/api/prospector/fila/tirar', { tel });
+    } else {
+      r = await api('POST', '/api/prospector/fila/mover', { tel, dir: b.dataset.f === 'sobe' ? -1 : 1 });
+    }
+    if (r && r.error) showToast(r.error);
+    assinaturaQuadro = '';
+    await load();
+  });
   $('resp-link').addEventListener('input', atualizarLink);
   fecharNoFundo('resp-overlay', fecharResposta);
   checkToolStatus();
@@ -832,6 +971,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Não redesenha com janela aberta nem com um "Mover pra"/seletor aberto (fecharia no meio do clique).
   setInterval(() => {
     if (!$('modal-overlay').classList.contains('hidden')) return;
+    if (!$('dep-overlay').classList.contains('hidden') || !$('aco-overlay').classList.contains('hidden')) return;
     if (document.activeElement && document.activeElement.tagName === 'SELECT') return;
     load();
   }, 10000);
@@ -883,7 +1023,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('btn-encerrar-todos').addEventListener('click', async () => {
     const q = searchQuery.toLowerCase();
     const alvo = cardsDaLeva()
-      .filter(c => !ENCERRADO.includes(c.coluna))
+      .filter(c => !ENCERRADO.includes(c.coluna) && c.coluna !== 'depois')
       .filter(c => !q || [c.nome, c.empresa, c.email, c.telefone, c.cidade].join(' ').toLowerCase().includes(q));
     if (!alvo.length) { showToast('Nenhum lead pra encerrar nesta tela.'); return; }
     if (!confirm(`Mandar ${alvo.length} lead${alvo.length > 1 ? 's' : ''} pra Encerrados (como Perdido)?`)) return;
@@ -899,6 +1039,34 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast(`${alvo.length} lead${alvo.length > 1 ? 's' : ''} movido${alvo.length > 1 ? 's' : ''} pra Encerrados.`);
     await load();
   });
+
+  // Acompanhar número (lead chamado à mão no WhatsApp do Kaptar)
+  const fecharAco = () => $('aco-overlay').classList.add('hidden');
+  $('btn-acompanhar').addEventListener('click', () => {
+    ['aco-tel', 'aco-nome', 'aco-cidade'].forEach(id => { $(id).value = ''; });
+    $('aco-desde').value = hojeISO(); $('aco-desde').max = hojeISO();
+    $('aco-erro').textContent = '';
+    $('aco-overlay').classList.remove('hidden');
+    setTimeout(() => $('aco-tel').focus(), 50);
+  });
+  $('aco-fechar').addEventListener('click', fecharAco);
+  $('aco-cancelar').addEventListener('click', fecharAco);
+  fecharNoFundo('aco-overlay', fecharAco);
+  $('aco-salvar').addEventListener('click', async () => {
+    const r = await api('POST', '/api/prospector/acompanhar', {
+      tel: $('aco-tel').value, nome: $('aco-nome').value, cidade: $('aco-cidade').value, desde: $('aco-desde').value,
+    });
+    if (r.error) { $('aco-erro').textContent = r.error; return; }
+    fecharAco();
+    showToast('Pronto: o vigia passa a acompanhar esse número. Se ele já respondeu, o card aparece em até 1 minuto.');
+  });
+
+  $('dep-fechar').addEventListener('click', fecharDepois);
+  $('dep-cancelar').addEventListener('click', fecharDepois);
+  $('dep-salvar').addEventListener('click', salvarDepois);
+  $('dep-atalhos').addEventListener('click', e => { const b = e.target.closest('button[data-at]'); if (b) atalhoDepois(b.dataset.at); });
+  fecharNoFundo('dep-overlay', fecharDepois);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharDepois(); });
 
   $('modal-close').addEventListener('click', closeModal);
   $('btn-cancelar').addEventListener('click', closeModal);
