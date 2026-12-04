@@ -579,6 +579,7 @@ body {
 .ramo-aba .ra-esp { font-size: 10.5px; font-weight: 700; background: #ff5fa2; color: #fff; border-radius: 9px; padding: 0 6px; }
 .tag-ramo { font-size: 10px; font-weight: 600; border-radius: 4px; padding: 1px 6px; color: #7fd1ae; background: rgba(80,200,150,.14); }
 .tag-ramo.flor { color: #ff8fb8; background: rgba(255,95,162,.15); }
+.tag-ramo.sobr { color: #c9a7ff; background: rgba(160,110,255,.16); }
 .ops-leva { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 460px; }
 .ops-leva > span { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .ops-leva { position: relative; flex: 0 1 auto; }

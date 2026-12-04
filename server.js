@@ -89,7 +89,7 @@ app.post('/api/prospector/card', (req, res) => {
     telefone: tel, previa: b.previa || '', quemFalouPorUltimo: b.quemFalouPorUltimo || '', tipo: b.tipo || '',
     respondeuEm: b.respondeuEm || '', contatadoEm: b.contatadoEm || '', instagram: b.instagram || '', mapsUrl: b.mapsUrl || '',
     cidade: b.cidade || '', aviso: b.aviso || '', siteUrl: b.siteUrl || (card && card.siteUrl) || '',
-    ramo: b.ramo || (card && card.ramo) || '', // 'flor' ou 'luta': qual roteiro e qual aba do CRM (02/12)
+    ramo: b.ramo || (card && card.ramo) || '', // 'sobr', 'flor' ou 'luta': qual roteiro e qual aba do CRM (02/12; sobr 04/12)
   };
   if (!card) {
     card = { id, coluna: b.coluna || 'respondeu', email: '', valor: '', notas: '', criado: new Date().toISOString(), ...dados };

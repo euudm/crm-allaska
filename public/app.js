@@ -519,10 +519,16 @@ const telDig = (t) => String(t || '').replace(/\D/g, '');
 
 // ── RAMO (02/12): Luta e Floricultura em abas separadas, cada uma com as levas e os leads dela.
 // O ramo vem do vigia (mesmo critério que escolhe o roteiro). Card antigo sem ramo: deduz pela categoria/nome.
+// 04/12: 3ª aba, Sobrancelha ('sobr').
 const RAMO_FLOR = /floricultura|florista|\bflores\b|\bflor\b|loja de flor|buqu[eê]/i;
-const RAMO_NOME = { luta: 'Luta', flor: 'Floricultura' };
-const ramoDoCard = (c) => c.ramo || (RAMO_FLOR.test(`${c.empresa || ''} ${c.nome || ''}`) ? 'flor' : 'luta');
-let ramoSel = (() => { try { return localStorage.getItem('ramoSel') === 'flor' ? 'flor' : 'luta'; } catch { return 'luta'; } })();
+const RAMO_SOBR = /sobrancelh|micropigment|\bbrows?\b/i;
+const RAMO_NOME = { luta: 'Luta', flor: 'Floricultura', sobr: 'Sobrancelha' };
+const ramoDoCard = (c) => {
+  if (c.ramo) return c.ramo;
+  const s = `${c.empresa || ''} ${c.nome || ''}`;
+  return RAMO_SOBR.test(s) ? 'sobr' : RAMO_FLOR.test(s) ? 'flor' : 'luta';
+};
+let ramoSel = (() => { try { const r = localStorage.getItem('ramoSel'); return RAMO_NOME[r] ? r : 'luta'; } catch { return 'luta'; } })();
 // Card feito à mão (sem ser do WhatsApp do Kaptar) fica na aba Luta, onde sempre esteve.
 const doRamo = (c, r = ramoSel) => (ehZap(c) ? ramoDoCard(c) === r : r === 'luta');
 const levasDoRamo = () => levas.filter(l => (l.ramo || 'luta') === ramoSel);
@@ -549,7 +555,7 @@ async function carregarLevas() {
 }
 
 function escolherRamo(r) {
-  if (r !== 'luta' && r !== 'flor') return;
+  if (!RAMO_NOME[r]) return;
   ramoSel = r;
   levaSel = 'todas'; // a leva escolhida era do outro ramo
   try { localStorage.setItem('ramoSel', r); localStorage.setItem('levaSel', 'todas'); } catch {}
