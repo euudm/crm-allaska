@@ -522,11 +522,13 @@ const telDig = (t) => String(t || '').replace(/\D/g, '');
 // 04/12: 3ª aba, Sobrancelha ('sobr').
 const RAMO_FLOR = /floricultura|florista|\bflores\b|\bflor\b|loja de flor|buqu[eê]/i;
 const RAMO_SOBR = /sobrancelh|micropigment|\bbrows?\b/i;
-const RAMO_NOME = { luta: 'Luta', flor: 'Floricultura', sobr: 'Sobrancelha' };
+// 09/12: 4ª aba, Pousada ('pous'), mesmo critério de prospector/lib/textos.mjs (testada antes de flor).
+const RAMO_POUS = /pousada|hostel|\bhot[eé]is?\b|\bhotel\b|hospedagem|hospedaria|chal[eé]s?\b|\bcamping\b|\binn\b/i;
+const RAMO_NOME = { luta: 'Luta', flor: 'Floricultura', sobr: 'Sobrancelha', pous: 'Pousada' };
 const ramoDoCard = (c) => {
   if (c.ramo) return c.ramo;
   const s = `${c.empresa || ''} ${c.nome || ''}`;
-  return RAMO_SOBR.test(s) ? 'sobr' : RAMO_FLOR.test(s) ? 'flor' : 'luta';
+  return RAMO_POUS.test(s) ? 'pous' : RAMO_SOBR.test(s) ? 'sobr' : RAMO_FLOR.test(s) ? 'flor' : 'luta';
 };
 let ramoSel = (() => { try { const r = localStorage.getItem('ramoSel'); return RAMO_NOME[r] ? r : 'luta'; } catch { return 'luta'; } })();
 // Card feito à mão (sem ser do WhatsApp do Kaptar) fica na aba Luta, onde sempre esteve.
