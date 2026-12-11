@@ -1,0 +1,259 @@
+// Página de Vagas: lista do Radar de Vagas (ALLASKA/radar-vagas) e controle das candidaturas.
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const ABAS = {
+  novas: ['nova'],
+  candidatei: ['candidatei'],
+  processo: ['retorno', 'entrevista', 'proposta'],
+  encerradas: ['nao_passou', 'descartada'],
+};
+const NOME_STATUS = {
+  nova: 'Nova', candidatei: 'Candidatei', retorno: 'Recrutador respondeu', entrevista: 'Entrevista',
+  proposta: 'Proposta', nao_passou: 'Não passou', descartada: 'Descartada',
+};
+const ESCALA = {
+  '5x2': ['5x2', 'e5x2', 'Segunda a sexta, confirmado no anúncio'],
+  conferir: ['5x2? conferir', 'econferir', 'Fala em segunda a sexta, mas cita sábado, domingo ou feriado: leia o anúncio'],
+  nao_informada: ['escala não informada', 'esem', 'O anúncio não diz a escala'],
+};
+const ETQ_RUIM = /pede|sênior|carro|temporário|fora|afirmativa|PJ \(|degrau/;
+const ETQ_BOA = /perto|remoto|híbrido|CLT/;
+
+let estado = { vagas: [] };
+let aba = 'novas';
+const abertas = new Set();
+
+function toast(msg) {
+  const t = $('#vg-toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+
+function dataBR(iso, comHora) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return comHora ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+}
+
+function diasAtras(iso) {
+  if (!iso) return 'data não informada';
+  const d = Math.floor((Date.now() - new Date(iso)) / 86400000);
+  return d <= 0 ? 'publicada hoje' : d === 1 ? 'publicada ontem' : `publicada há ${d} dias`;
+}
+
+async function carregar() {
+  try {
+    const r = await fetch('/api/vagas');
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    estado = j;
+    desenhar();
+  } catch (e) {
+    $('#vg-lista').innerHTML = `<div class="vg-vazio">Não consegui ler as vagas: ${esc(e.message)}</div>`;
+  }
+}
+
+function filtradas() {
+  const q = $('#vg-busca').value.trim().toLowerCase();
+  const so5x2 = $('#f-5x2').checked;
+  const perto = $('#f-perto').checked;
+  return estado.vagas.filter((v) => {
+    if (!ABAS[aba].includes(v.status)) return false;
+    if (so5x2 && v.escala !== '5x2') return false;
+    if (perto && !(v.etiquetas || []).some((e) => /perto|remoto/.test(e))) return false;
+    if (q && !`${v.titulo} ${v.empresa} ${v.cidade}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function ordenar(lista) {
+  const o = $('#f-ordem').value;
+  const peso = { '5x2': 0, conferir: 1, nao_informada: 2 };
+  const fn = {
+    padrao: (a, b) => (peso[a.escala] ?? 3) - (peso[b.escala] ?? 3) || b.nota - a.nota,
+    salario: (a, b) => (b.salario?.min || 0) - (a.salario?.min || 0),
+    nota: (a, b) => b.nota - a.nota,
+    data: (a, b) => new Date(b.publicadaEm || 0) - new Date(a.publicadaEm || 0),
+  }[o];
+  // Fora da aba "novas", o que mexeu por último vem primeiro.
+  if (aba !== 'novas' && o === 'padrao') return [...lista].sort((a, b) => new Date(b.statusEm || 0) - new Date(a.statusEm || 0));
+  return [...lista].sort(fn);
+}
+
+function desenharInfo() {
+  const info = $('#vg-info');
+  const ex = estado.ultimaExecucao;
+  if (estado.rodando) {
+    info.textContent = `buscando vagas agora (começou ${dataBR(estado.rodando, true)})...`;
+    info.classList.add('rodando');
+  } else {
+    info.classList.remove('rodando');
+    const partes = [];
+    if (estado.geradaEm) partes.push(`última busca ${dataBR(estado.geradaEm, true)}`);
+    partes.push(`salário a partir de R$ ${Number(estado.salarioMinimo || 0).toLocaleString('pt-BR')}`);
+    if (ex?.fontes?.indeed?.bloqueado) partes.push('Indeed pediu verificação na última busca');
+    info.textContent = partes.join(' · ');
+  }
+  $('#vg-buscar').disabled = !!estado.rodando;
+}
+
+function cardHTML(v) {
+  const [rotEsc, clsEsc, dicaEsc] = ESCALA[v.escala] || ['', 'esem', ''];
+  const notaCls = v.nota >= 80 ? 'alta' : v.nota >= 60 ? 'media' : 'baixa';
+  const etqs = (v.etiquetas || []).map((e) => `<span class="vg-etq ${ETQ_RUIM.test(e) ? 'ruim' : ETQ_BOA.test(e) ? 'boa' : ''}">${esc(e)}</span>`).join('');
+  const aberta = abertas.has(v.id);
+  let acoes;
+  if (v.status === 'nova') {
+    acoes = `
+      <button class="principal" data-acao="abrir" title="Copia a mensagem de apresentação e abre a vaga numa aba nova">Abrir e copiar mensagem</button>
+      <button class="ok" data-acao="status" data-status="candidatei">Candidatei</button>
+      <button class="fraco" data-acao="status" data-status="descartada">Descartar</button>`;
+  } else {
+    acoes = `
+      <select data-acao="select" title="Mudar a etapa">
+        ${Object.entries(NOME_STATUS).map(([k, n]) => `<option value="${k}" ${k === v.status ? 'selected' : ''}>${n}</option>`).join('')}
+      </select>
+      <button data-acao="abrir-so">Abrir vaga</button>
+      <span class="vg-status-em">${esc(NOME_STATUS[v.status])} em ${dataBR(v.statusEm, true)}</span>`;
+  }
+  return `
+  <article class="vg-card" data-id="${esc(v.id)}">
+    <div class="vg-nota ${notaCls}" title="Quanto a vaga combina com seu currículo (0 a 100)">${v.nota}</div>
+    <div class="vg-corpo">
+      <a class="vg-cargo" href="${esc(v.link)}" target="_blank" rel="noopener">${esc(v.titulo)}</a>
+      <div class="vg-empresa">${esc(v.empresa)}</div>
+      <div class="vg-linha">
+        <span class="vg-salario">${esc(v.salarioTexto)}</span>
+        <span class="vg-chip ${clsEsc}" title="${esc(dicaEsc)}">${esc(rotEsc)}</span>
+        <span>${esc(v.cidade)}${v.modalidade ? ' · ' + esc(v.modalidade) : ''}</span>
+        <span>${esc(v.fonte)} · ${diasAtras(v.publicadaEm)}</span>
+      </div>
+      ${etqs ? `<div class="vg-etqs">${etqs}</div>` : ''}
+      <button class="vg-mais" data-acao="detalhe">${aberta ? 'fechar detalhes' : 'ver mensagem e detalhes'}</button>
+    </div>
+    <div class="vg-acoes">${acoes}</div>
+    ${aberta ? `
+    <div class="vg-detalhe">
+      <div>
+        <h4>Do anúncio ${v.descricaoParcial ? '<span>(Indeed: só o resumo, abra a vaga)</span>' : ''}</h4>
+        <pre>${esc(v.resumo || 'sem descrição')}</pre>
+      </div>
+      <div>
+        <h4>Mensagem de apresentação <button data-acao="copiar">Copiar</button></h4>
+        <textarea class="msg">${esc(v.mensagem)}</textarea>
+        <h4 style="margin-top:10px">Anotação</h4>
+        <textarea class="anot" placeholder="ex.: recrutadora Ana, entrevista quinta 14h">${esc(v.anotacao)}</textarea>
+      </div>
+    </div>` : ''}
+  </article>`;
+}
+
+function desenhar() {
+  desenharInfo();
+  for (const [a, sts] of Object.entries(ABAS)) $('#n-' + a).textContent = estado.vagas.filter((v) => sts.includes(v.status)).length;
+  const lista = ordenar(filtradas());
+  const el = $('#vg-lista');
+  if (!lista.length) {
+    el.innerHTML = `<div class="vg-vazio">${aba === 'novas' ? 'Nenhuma vaga nova com esses filtros.' : 'Nada aqui ainda.'}</div>`;
+    return;
+  }
+  // Na aba Novas com a ordem padrão, separa por escala (como combinado: 5x2 primeiro, sem escala no fim).
+  if (aba === 'novas' && $('#f-ordem').value === 'padrao') {
+    const grupos = [['5x2', 'Escala 5x2 confirmada'], ['conferir', '5x2, mas confira sábado/feriado'], ['nao_informada', 'Escala não informada no anúncio']];
+    el.innerHTML = grupos.map(([k, nome]) => {
+      const g = lista.filter((v) => v.escala === k);
+      return g.length ? `<div class="vg-grupo">${nome} · ${g.length}</div>${g.map(cardHTML).join('')}` : '';
+    }).join('');
+  } else {
+    el.innerHTML = lista.map(cardHTML).join('');
+  }
+}
+
+async function marcar(id, corpo) {
+  const r = await fetch('/api/vagas/' + encodeURIComponent(id), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  const v = estado.vagas.find((x) => x.id === id);
+  if (v) Object.assign(v, { status: j.status || 'nova', statusEm: j.em || null, anotacao: j.anotacao || '' });
+}
+
+async function copiar(texto) {
+  try { await navigator.clipboard.writeText(texto); return true; } catch { return false; }
+}
+
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-acao]');
+  if (!b || b.tagName === 'SELECT') return;
+  const card = b.closest('.vg-card');
+  const id = card?.dataset.id;
+  const v = estado.vagas.find((x) => x.id === id);
+  const acao = b.dataset.acao;
+  try {
+    if (acao === 'detalhe') { abertas.has(id) ? abertas.delete(id) : abertas.add(id); desenhar(); }
+    else if (acao === 'copiar') { toast(await copiar(card.querySelector('.msg').value) ? 'Mensagem copiada' : 'Não consegui copiar: selecione e copie à mão'); }
+    else if (acao === 'abrir') {
+      const texto = card.querySelector('.msg')?.value || v.mensagem;
+      const ok = await copiar(texto);
+      window.open(v.link, '_blank', 'noopener');
+      toast(ok ? 'Mensagem copiada. Quando terminar a candidatura, clique em "Candidatei".' : 'Vaga aberta (não consegui copiar a mensagem)');
+    }
+    else if (acao === 'abrir-so') window.open(v.link, '_blank', 'noopener');
+    else if (acao === 'status') {
+      await marcar(id, { status: b.dataset.status });
+      abertas.delete(id);
+      desenhar();
+      toast(b.dataset.status === 'candidatei' ? 'Foi pra "Candidatei"' : 'Descartada: não aparece mais nas novas');
+    }
+  } catch (e) { toast('Erro: ' + e.message); }
+});
+
+document.addEventListener('change', async (ev) => {
+  const s = ev.target.closest('select[data-acao="select"]');
+  if (!s) return;
+  const id = s.closest('.vg-card').dataset.id;
+  try { await marcar(id, { status: s.value }); desenhar(); toast('Etapa: ' + NOME_STATUS[s.value]); }
+  catch (e) { toast('Erro: ' + e.message); }
+});
+
+// Anotação salva sozinha quando sai do campo.
+document.addEventListener('focusout', async (ev) => {
+  if (!ev.target.classList?.contains('anot')) return;
+  const id = ev.target.closest('.vg-card').dataset.id;
+  const v = estado.vagas.find((x) => x.id === id);
+  if (!v || v.anotacao === ev.target.value) return;
+  try { await marcar(id, { anotacao: ev.target.value }); toast('Anotação salva'); } catch (e) { toast('Erro: ' + e.message); }
+});
+
+$('#vg-abas').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-aba]');
+  if (!b) return;
+  aba = b.dataset.aba;
+  document.querySelectorAll('#vg-abas > button').forEach((x) => x.classList.toggle('ativa', x === b));
+  desenhar();
+});
+['#vg-busca', '#f-5x2', '#f-perto', '#f-ordem'].forEach((s) => $(s).addEventListener('input', desenhar));
+
+$('#vg-buscar').addEventListener('click', async () => {
+  $('#vg-buscar').disabled = true;
+  try {
+    const r = await fetch('/api/vagas/buscar', { method: 'POST' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    toast('Busca começou. Leva uns 5 a 15 minutos; a lista atualiza sozinha.');
+    setTimeout(carregar, 3000);
+  } catch (e) { toast('Não comecei: ' + e.message); $('#vg-buscar').disabled = false; }
+});
+
+// Enquanto a busca roda, confere a cada 20 s; parado, a cada 5 min. Não redesenha com detalhe aberto e campo em foco.
+setInterval(() => {
+  if (document.activeElement?.tagName === 'TEXTAREA') return;
+  if (estado.rodando || Date.now() % 300000 < 20000) carregar();
+}, 20000);
+
+carregar();

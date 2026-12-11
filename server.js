@@ -334,6 +334,33 @@ app.get('/api/placar', async (req, res) => {
   }
 });
 
+// ── VAGAS (ALLASKA/radar-vagas) ─────────────────────────────────
+// Página vagas.html: lista do dia do Radar de Vagas (busca às 7h). A lógica fica toda em
+// radar-vagas/lib/painel.mjs; aqui só repassa. Recarrega painel.mjs quando algum arquivo de lib/ muda
+// (pela data). Atenção: analise.mjs e util.mjs ficam em cache: mexeu neles, reinicie o CRM.
+const VAGAS_LIB = path.join(__dirname, '..', 'radar-vagas', 'lib');
+const painelVagas = () => {
+  const versao = fs.readdirSync(VAGAS_LIB).reduce((m, f) => Math.max(m, fs.statSync(path.join(VAGAS_LIB, f)).mtimeMs), 0);
+  return import(require('url').pathToFileURL(path.join(VAGAS_LIB, 'painel.mjs')).href + `?v=${Math.round(versao)}`);
+};
+
+app.get('/api/vagas', async (req, res) => {
+  try { res.json((await painelVagas()).listar()); }
+  catch (e) { res.status(500).json({ error: 'radar de vagas indisponível: ' + e.message }); }
+});
+app.put('/api/vagas/:id', async (req, res) => {
+  try { res.json(await (await painelVagas()).marcar(req.params.id, req.body || {})); }
+  catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/api/vagas/buscar', async (req, res) => {
+  try {
+    const r = (await painelVagas()).buscarAgora();
+    if (!r.ok) return res.status(409).json({ error: r.motivo });
+    console.log(`[VAGAS] ${new Date().toLocaleString('pt-BR')} busca disparada pelo CRM`);
+    res.json(r);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 const TOOL_BATS = {
   prospeccao:    'C:\\Users\\diego\\OneDrive\\Desktop\\ALLASKA\\ALLASKA-Sistemas\\sistemas\\prospeccao\\iniciar.bat',
   rastreamento:  'C:\\Users\\diego\\OneDrive\\Desktop\\ALLASKA\\ALLASKA-Sistemas\\sistemas\\rastreamento-concorrencia\\abrir.bat',

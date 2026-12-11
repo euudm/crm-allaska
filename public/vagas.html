@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vagas | ALLASKA CRM</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="vagas.css">
+</head>
+<body class="pg-vagas">
+  <header class="vg-topo">
+    <a href="/" class="vg-voltar" title="Voltar pro CRM">‹ CRM</a>
+    <div class="vg-titulo">
+      <h1>Vagas de emprego</h1>
+      <span id="vg-info" class="vg-info">carregando...</span>
+    </div>
+    <div class="vg-topo-acoes">
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input type="text" id="vg-busca" placeholder="Buscar cargo ou empresa...">
+      </div>
+      <button class="btn-primary" id="vg-buscar" title="Roda a busca agora (a automática é todo dia às 7h). Abre uma janela do Chrome por alguns minutos pro Indeed.">Buscar agora</button>
+    </div>
+  </header>
+
+  <nav class="vg-abas" id="vg-abas">
+    <button data-aba="novas" class="ativa">Novas <b id="n-novas">0</b></button>
+    <button data-aba="candidatei">Candidatei <b id="n-candidatei">0</b></button>
+    <button data-aba="processo">Em processo <b id="n-processo">0</b></button>
+    <button data-aba="encerradas">Encerradas <b id="n-encerradas">0</b></button>
+    <div class="vg-filtros">
+      <label><input type="checkbox" id="f-5x2"> só 5x2 confirmada</label>
+      <label><input type="checkbox" id="f-perto"> perto de casa / remoto</label>
+      <select id="f-ordem" title="Ordem">
+        <option value="padrao">5x2 primeiro, depois nota</option>
+        <option value="salario">Maior salário</option>
+        <option value="nota">Maior nota</option>
+        <option value="data">Mais recentes</option>
+      </select>
+    </div>
+  </nav>
+
+  <main id="vg-lista" class="vg-lista"></main>
+
+  <div id="vg-toast" class="vg-toast hidden"></div>
+  <script src="vagas.js"></script>
+</body>
+</html>
