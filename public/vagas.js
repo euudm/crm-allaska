@@ -121,7 +121,7 @@ function cardHTML(v) {
   const etqs = (v.etiquetas || []).map((e) => `<span class="vg-etq ${ETQ_RUIM.test(e) ? 'ruim' : ETQ_BOA.test(e) ? 'boa' : ''}">${esc(e)}</span>`).join('');
   const aberta = abertas.has(v.id);
   let acoes;
-  const ehInfojobs = /^ij-\d+$/.test(v.id);
+  const ehInfojobs = /^ij-\d+$/.test(v.id) && v.robo?.resultado !== 'perguntas';
   const naFila = v.robo?.resultado === 'fila';
   const avisoRobo = v.robo ? `<span class="vg-robo ${esc(v.robo.resultado)}" title="${esc(v.robo.msg || '')}">Robô: ${esc(v.robo.texto)}${v.robo.em ? ' · ' + dataBR(v.robo.em, true) : ''}</span>` : '';
   if (v.status === 'nova') {
