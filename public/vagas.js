@@ -102,6 +102,17 @@ function desenharInfo() {
     info.textContent = partes.join(' · ');
   }
   $('#vg-buscar').disabled = !!estado.rodando;
+  const n = paraORobo().length;
+  const bt = $('#vg-robo-todas');
+  bt.textContent = n ? `Candidatar em todas (${n})` : 'Candidatar em todas';
+  bt.disabled = !n;
+  bt.style.display = aba === 'novas' ? '' : 'none';
+}
+
+/** Vagas do InfoJobs visíveis na aba Novas que o robô ainda não tentou (ou que pararam/bateram limite). */
+function paraORobo() {
+  if (aba !== 'novas') return [];
+  return filtradas().filter((v) => /^ij-\d+$/.test(v.id) && (!v.robo || ['limite', 'parado', 'erro'].includes(v.robo.resultado)));
 }
 
 function cardHTML(v) {
@@ -257,6 +268,26 @@ $('#vg-abas').addEventListener('click', (ev) => {
   desenhar();
 });
 ['#vg-busca', '#f-5x2', '#f-perto', '#f-ordem'].forEach((s) => $(s).addEventListener('input', desenhar));
+
+$('#vg-robo-todas').addEventListener('click', async () => {
+  const lista = ordenar(paraORobo());
+  if (!lista.length) return;
+  const rb = estado.robo || {};
+  const sobra = Math.max(0, (rb.maxPorDia ?? 20) - (rb.feitasHoje || 0));
+  const aviso = lista.length > sobra ? `\n\nHoje ainda cabem ${sobra}. As outras ficam marcadas "limite do dia" e você clica de novo amanhã.` : '';
+  if (!confirm(`Mandar ${lista.length} vaga(s) do InfoJobs pro robô, na ordem da tela?${aviso}\n\nVai abrir uma janela do Chrome: não feche. Vaga com perguntas ele não responde.`)) return;
+  $('#vg-robo-todas').disabled = true;
+  try {
+    const ids = lista.map((v) => v.id);
+    const r = await fetch('/api/vagas/robo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    lista.forEach((v) => { v.robo = { resultado: 'fila', texto: 'na fila do robô' }; });
+    estado.robo = { ...rb, rodando: rb.rodando || new Date().toISOString() };
+    desenhar();
+    toast(`${ids.length} vaga(s) mandadas pro robô. A lista atualiza sozinha.`);
+  } catch (e) { toast('Não comecei: ' + e.message); $('#vg-robo-todas').disabled = false; }
+});
 
 $('#vg-buscar').addEventListener('click', async () => {
   $('#vg-buscar').disabled = true;
