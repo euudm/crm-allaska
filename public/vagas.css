@@ -60,6 +60,11 @@ body.pg-vagas { overflow: auto; height: auto; min-height: 100vh; }
 .vg-acoes .fraco { color: var(--muted); }
 .vg-acoes select { background: var(--col-bg); }
 .vg-status-em { font-size: 11px; color: var(--muted); text-align: right; }
+.vg-acoes button:disabled { opacity: .55; cursor: wait; }
+.vg-robo { font-size: 11px; color: var(--muted); text-align: right; max-width: 220px; }
+.vg-robo.ok, .vg-robo.ja { color: var(--fechado); }
+.vg-robo.perguntas, .vg-robo.limite, .vg-robo.fila { color: var(--negociando); }
+.vg-robo.erro, .vg-robo.parado { color: #ff9f9a; }
 
 .vg-detalhe { grid-column: 2 / 4; border-top: 1px solid var(--border); padding-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .vg-detalhe h4 { font-size: 11px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }

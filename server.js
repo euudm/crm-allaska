@@ -345,12 +345,22 @@ const painelVagas = () => {
 };
 
 app.get('/api/vagas', async (req, res) => {
-  try { res.json((await painelVagas()).listar()); }
+  try { res.json(await (await painelVagas()).listar()); }
   catch (e) { res.status(500).json({ error: 'radar de vagas indisponível: ' + e.message }); }
 });
 app.put('/api/vagas/:id', async (req, res) => {
   try { res.json(await (await painelVagas()).marcar(req.params.id, req.body || {})); }
   catch (e) { res.status(400).json({ error: e.message }); }
+});
+// Botão "Candidatar pelo robô": abre o Chrome do robô (radar-vagas/candidatar-infojobs.mjs).
+app.post('/api/vagas/robo', async (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const r = (await painelVagas()).candidatarRobo(ids);
+    if (!r.ok) return res.status(400).json({ error: r.motivo });
+    console.log(`[VAGAS] ${new Date().toLocaleString('pt-BR')} robô de candidatura: ${ids.join(', ')}${r.fila ? ' (fila)' : ''}`);
+    res.json(r);
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.post('/api/vagas/buscar', async (req, res) => {
   try {

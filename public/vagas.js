@@ -96,6 +96,9 @@ function desenharInfo() {
     if (estado.geradaEm) partes.push(`última busca ${dataBR(estado.geradaEm, true)}`);
     partes.push(`salário a partir de R$ ${Number(estado.salarioMinimo || 0).toLocaleString('pt-BR')}`);
     if (ex?.fontes?.indeed?.bloqueado) partes.push('Indeed pediu verificação na última busca');
+    const rb = estado.robo;
+    if (rb?.rodando) partes.unshift(`robô se candidatando agora${rb.fila ? ` (${rb.fila} na fila)` : ''}`);
+    if (rb) partes.push(`robô hoje: ${rb.feitasHoje}/${rb.maxPorDia}`);
     info.textContent = partes.join(' · ');
   }
   $('#vg-buscar').disabled = !!estado.rodando;
@@ -107,9 +110,14 @@ function cardHTML(v) {
   const etqs = (v.etiquetas || []).map((e) => `<span class="vg-etq ${ETQ_RUIM.test(e) ? 'ruim' : ETQ_BOA.test(e) ? 'boa' : ''}">${esc(e)}</span>`).join('');
   const aberta = abertas.has(v.id);
   let acoes;
+  const ehInfojobs = /^ij-\d+$/.test(v.id);
+  const naFila = v.robo?.resultado === 'fila';
+  const avisoRobo = v.robo ? `<span class="vg-robo ${esc(v.robo.resultado)}" title="${esc(v.robo.msg || '')}">Robô: ${esc(v.robo.texto)}${v.robo.em ? ' · ' + dataBR(v.robo.em, true) : ''}</span>` : '';
   if (v.status === 'nova') {
     acoes = `
-      <button class="principal" data-acao="abrir" title="Copia a mensagem de apresentação e abre a vaga numa aba nova">Abrir e copiar mensagem</button>
+      ${ehInfojobs ? `<button class="principal" data-acao="robo" ${naFila ? 'disabled' : ''} title="O robô abre a vaga no InfoJobs, clica em Candidatar-me e confere. Vaga com perguntas ele não responde: avisa aqui.">${naFila ? 'Na fila do robô...' : 'Candidatar pelo robô'}</button>` : ''}
+      ${avisoRobo}
+      <button class="${ehInfojobs ? '' : 'principal'}" data-acao="abrir" title="Copia a mensagem de apresentação e abre a vaga numa aba nova">Abrir e copiar mensagem</button>
       <button class="ok" data-acao="status" data-status="candidatei">Candidatei</button>
       <button class="fraco" data-acao="status" data-status="descartada">Descartar</button>`;
   } else {
@@ -118,7 +126,8 @@ function cardHTML(v) {
         ${Object.entries(NOME_STATUS).map(([k, n]) => `<option value="${k}" ${k === v.status ? 'selected' : ''}>${n}</option>`).join('')}
       </select>
       <button data-acao="abrir-so">Abrir vaga</button>
-      <span class="vg-status-em">${esc(NOME_STATUS[v.status])} em ${dataBR(v.statusEm, true)}</span>`;
+      <span class="vg-status-em">${esc(NOME_STATUS[v.status])} em ${dataBR(v.statusEm, true)}</span>
+      ${avisoRobo}`;
   }
   return `
   <article class="vg-card" data-id="${esc(v.id)}">
@@ -204,6 +213,16 @@ document.addEventListener('click', async (ev) => {
       toast(ok ? 'Mensagem copiada. Quando terminar a candidatura, clique em "Candidatei".' : 'Vaga aberta (não consegui copiar a mensagem)');
     }
     else if (acao === 'abrir-so') window.open(v.link, '_blank', 'noopener');
+    else if (acao === 'robo') {
+      b.disabled = true;
+      const r = await fetch('/api/vagas/robo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [id] }) });
+      const j = await r.json();
+      if (!r.ok) { b.disabled = false; throw new Error(j.error || r.status); }
+      v.robo = { resultado: 'fila', texto: 'na fila do robô' };
+      estado.robo = { ...(estado.robo || {}), rodando: estado.robo?.rodando || new Date().toISOString() };
+      desenhar();
+      toast(j.fila ? 'Entrou na fila: o robô já está trabalhando.' : 'Robô começou: vai abrir uma janela do Chrome. Não feche.');
+    }
     else if (acao === 'status') {
       await marcar(id, { status: b.dataset.status });
       abertas.delete(id);
@@ -253,7 +272,7 @@ $('#vg-buscar').addEventListener('click', async () => {
 // Enquanto a busca roda, confere a cada 20 s; parado, a cada 5 min. Não redesenha com detalhe aberto e campo em foco.
 setInterval(() => {
   if (document.activeElement?.tagName === 'TEXTAREA') return;
-  if (estado.rodando || Date.now() % 300000 < 20000) carregar();
+  if (estado.rodando || estado.robo?.rodando || Date.now() % 300000 < 20000) carregar();
 }, 20000);
 
 carregar();
