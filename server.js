@@ -362,6 +362,15 @@ app.post('/api/vagas/robo', async (req, res) => {
     res.json(r);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+// Respostas do Diego pras perguntas de uma vaga: guarda no banco do robô e manda candidatar de novo.
+app.post('/api/vagas/:id/respostas', async (req, res) => {
+  try {
+    const r = await (await painelVagas()).responderPerguntas(req.params.id, req.body?.respostas);
+    if (!r.ok) return res.status(400).json({ error: r.motivo });
+    console.log(`[VAGAS] ${new Date().toLocaleString('pt-BR')} respostas salvas e robô chamado: ${req.params.id}`);
+    res.json(r);
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
 app.post('/api/vagas/buscar', async (req, res) => {
   try {
     const r = (await painelVagas()).buscarAgora();

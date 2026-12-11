@@ -66,6 +66,21 @@ body.pg-vagas { overflow: auto; height: auto; min-height: 100vh; }
 .vg-robo.perguntas, .vg-robo.limite, .vg-robo.fila { color: var(--negociando); }
 .vg-robo.erro, .vg-robo.parado { color: #ff9f9a; }
 
+.vg-perguntas { grid-column: 2 / 4; border-top: 1px solid var(--border); padding-top: 12px; }
+.vg-perguntas h4 { font-size: 11px; color: var(--negociando); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
+.vg-q-aviso { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.vg-q { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; background: var(--col-bg); }
+.vg-q.falta { border-color: rgba(255,211,42,.55); }
+.vg-q-tit { font-size: 13px; font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.vg-q-ok, .vg-q-falta { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 9px; white-space: nowrap; }
+.vg-q-ok { color: var(--fechado); background: rgba(11,232,129,.08); }
+.vg-q-falta { color: var(--negociando); background: rgba(255,211,42,.1); }
+.vg-q textarea { width: 100%; background: var(--card-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; font: inherit; font-size: 12.5px; resize: vertical; }
+.vg-q-op { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; margin: 2px 14px 2px 0; cursor: pointer; }
+.vg-q-sempre { display: block; font-size: 11px; color: var(--muted); margin-top: 6px; cursor: pointer; }
+.vg-perguntas .principal { font-size: 12px; padding: 8px 14px; border-radius: 6px; cursor: pointer; background: var(--accent); color: #001018; border: 1px solid var(--accent); font-weight: 700; margin-top: 4px; }
+.vg-perguntas .principal:disabled { opacity: .55; cursor: wait; }
+
 .vg-detalhe { grid-column: 2 / 4; border-top: 1px solid var(--border); padding-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .vg-detalhe h4 { font-size: 11px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
 .vg-detalhe pre { white-space: pre-wrap; font-family: inherit; font-size: 12.5px; line-height: 1.5; color: #c9c9dc; max-height: 260px; overflow: auto; }

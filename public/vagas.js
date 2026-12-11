@@ -115,13 +115,45 @@ function paraORobo() {
   return filtradas().filter((v) => /^ij-\d+$/.test(v.id) && (!v.robo || ['limite', 'parado', 'erro'].includes(v.robo.resultado)));
 }
 
+const ORIGEM = { padrao: 'seus dados', sempre: 'resposta salva', vaga: 'respondida nesta vaga' };
+
+/** Formulário das perguntas que o robô achou. O que ele já sabe vem preenchido; o resto você responde. */
+function perguntasHTML(v) {
+  const qs = v.robo?.perguntas || [];
+  if (v.status !== 'nova' || v.robo?.resultado !== 'perguntas' || !qs.length) return '';
+  const faltam = qs.filter((q) => q.resposta == null).length;
+  const itens = qs.map((q, i) => {
+    const marca = q.origem ? `<span class="vg-q-ok">${esc(ORIGEM[q.origem] || q.origem)}</span>` : '<span class="vg-q-falta">responda</span>';
+    let campo;
+    if (q.tipo === 'texto') {
+      campo = `<textarea data-q="${i}" rows="2" maxlength="2000">${esc(q.resposta ?? '')}</textarea>`;
+    } else if (q.tipo === 'opcao') {
+      campo = q.opcoes.map((o) => `<label class="vg-q-op"><input type="radio" name="q-${esc(v.id)}-${i}" data-q="${i}" value="${esc(o)}" ${o === q.resposta ? 'checked' : ''}> ${esc(o)}</label>`).join('');
+    } else {
+      campo = '<em>formato que o robô não conhece: essa vaga precisa ser feita na mão</em>';
+    }
+    // Múltipla escolha costuma se repetir entre vagas ("tem experiência com X?"): "usar sempre" já vem marcado.
+    // Texto livre (ex.: "por que quer trabalhar aqui?") vem desmarcado.
+    const sempre = q.origem === 'padrao' ? '' : `<label class="vg-q-sempre" title="Marcado: o robô usa essa resposta sempre que a MESMA pergunta aparecer em outra vaga."><input type="checkbox" data-sempre="${i}" ${q.tipo === 'opcao' || q.origem === 'sempre' ? 'checked' : ''}> usar sempre</label>`;
+    return `<div class="vg-q ${q.resposta == null ? 'falta' : ''}"><div class="vg-q-tit">${esc(q.texto)} ${marca}</div>${campo}${sempre}</div>`;
+  }).join('');
+  return `
+    <div class="vg-perguntas">
+      <h4>Perguntas da vaga · ${faltam ? `${faltam} sem resposta` : 'todas respondidas'}</h4>
+      <p class="vg-q-aviso">Responda com a verdade: muitas são eliminatórias. O robô só envia quando todas tiverem resposta.</p>
+      ${itens}
+      <button class="principal" data-acao="responder">Salvar respostas e candidatar</button>
+    </div>`;
+}
+
 function cardHTML(v) {
   const [rotEsc, clsEsc, dicaEsc] = ESCALA[v.escala] || ['', 'esem', ''];
   const notaCls = v.nota >= 80 ? 'alta' : v.nota >= 60 ? 'media' : 'baixa';
   const etqs = (v.etiquetas || []).map((e) => `<span class="vg-etq ${ETQ_RUIM.test(e) ? 'ruim' : ETQ_BOA.test(e) ? 'boa' : ''}">${esc(e)}</span>`).join('');
   const aberta = abertas.has(v.id);
   let acoes;
-  const ehInfojobs = /^ij-\d+$/.test(v.id) && v.robo?.resultado !== 'perguntas';
+  // Vaga com perguntas já lidas: em vez do botão, aparece o formulário pra responder (perguntasHTML).
+  const ehInfojobs = /^ij-\d+$/.test(v.id) && !(v.robo?.resultado === 'perguntas' && v.robo.perguntas?.length);
   const naFila = v.robo?.resultado === 'fila';
   const avisoRobo = v.robo ? `<span class="vg-robo ${esc(v.robo.resultado)}" title="${esc(v.robo.msg || '')}">Robô: ${esc(v.robo.texto)}${v.robo.em ? ' · ' + dataBR(v.robo.em, true) : ''}</span>` : '';
   if (v.status === 'nova') {
@@ -156,6 +188,7 @@ function cardHTML(v) {
       <button class="vg-mais" data-acao="detalhe">${aberta ? 'fechar detalhes' : 'ver mensagem e detalhes'}</button>
     </div>
     <div class="vg-acoes">${acoes}</div>
+    ${perguntasHTML(v)}
     ${aberta ? `
     <div class="vg-detalhe">
       <div>
@@ -224,6 +257,32 @@ document.addEventListener('click', async (ev) => {
       toast(ok ? 'Mensagem copiada. Quando terminar a candidatura, clique em "Candidatei".' : 'Vaga aberta (não consegui copiar a mensagem)');
     }
     else if (acao === 'abrir-so') window.open(v.link, '_blank', 'noopener');
+    else if (acao === 'responder') {
+      const qs = v.robo.perguntas;
+      const respostas = [];
+      const faltando = [];
+      qs.forEach((q, i) => {
+        let r = null;
+        if (q.tipo === 'texto') r = card.querySelector(`textarea[data-q="${i}"]`)?.value.trim() || null;
+        else if (q.tipo === 'opcao') r = card.querySelector(`input[data-q="${i}"]:checked`)?.value || null;
+        if (!r) faltando.push(q.texto);
+        else if (q.origem !== 'padrao') respostas.push({ pergunta: q.texto, resposta: r, sempre: !!card.querySelector(`input[data-sempre="${i}"]`)?.checked });
+      });
+      if (qs.some((q) => q.tipo === 'outro')) return toast('Tem pergunta num formato que o robô não conhece: essa vaga é na mão.');
+      if (faltando.length) {
+        card.querySelectorAll('.vg-q').forEach((el, i) => el.classList.toggle('falta', faltando.includes(qs[i].texto)));
+        return toast(`Falta responder ${faltando.length} pergunta(s).`);
+      }
+      b.disabled = true;
+      const r = await fetch(`/api/vagas/${encodeURIComponent(id)}/respostas`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ respostas }) });
+      const j = await r.json();
+      if (!r.ok) { b.disabled = false; throw new Error(j.error || r.status); }
+      v.robo = { resultado: 'fila', texto: 'na fila do robô' };
+      estado.robo = { ...(estado.robo || {}), rodando: estado.robo?.rodando || new Date().toISOString() };
+      desenhar();
+      mexeuPerguntasEm = 0;
+      toast('Respostas salvas. O robô vai preencher e concluir a candidatura.');
+    }
     else if (acao === 'robo') {
       b.disabled = true;
       const r = await fetch('/api/vagas/robo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [id] }) });
@@ -301,8 +360,13 @@ $('#vg-buscar').addEventListener('click', async () => {
 });
 
 // Enquanto a busca roda, confere a cada 20 s; parado, a cada 5 min. Não redesenha com detalhe aberto e campo em foco.
+// Respondendo perguntas: não recarrega por 3 min desde o último toque, senão apaga o que foi marcado.
+let mexeuPerguntasEm = 0;
+['input', 'change'].forEach((t) => document.addEventListener(t, (ev) => { if (ev.target.closest?.('.vg-perguntas')) mexeuPerguntasEm = Date.now(); }));
+
 setInterval(() => {
   if (document.activeElement?.tagName === 'TEXTAREA') return;
+  if (Date.now() - mexeuPerguntasEm < 180000) return;
   if (estado.rodando || estado.robo?.rodando || Date.now() % 300000 < 20000) carregar();
 }, 20000);
 
