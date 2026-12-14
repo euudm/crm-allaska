@@ -749,8 +749,9 @@ body {
   .topbar-right .btn-secondary, .topbar-right .btn-primary { white-space: nowrap; }
 
   #ops { padding: 10px 18px; gap: 10px 14px; }
-  .ramo-abas { flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
-  .ramo-abas::-webkit-scrollbar { display: none; }
+  .ramo-abas { flex: 1 1 100%; overflow-x: auto; }
+  .ramo-abas::-webkit-scrollbar { height: 6px; }
+  .ramo-abas::-webkit-scrollbar-thumb { background: #4a4a6a; border-radius: 3px; }
   .ramo-aba { flex: 1 0 auto; justify-content: center; padding: 6px 10px; }
   .ops-leva, .leva-btn { flex-shrink: 0; }
   .ops-estado { flex: 1 1 200px; }
@@ -763,4 +764,15 @@ body {
 @media (max-width: 860px) {
   .ops-acoes { flex: 1 1 100%; }
   .ops-acoes > button { flex: 1; }
+  .topbar-right { flex-wrap: wrap; }
+  .ops-leva, .leva-btn { flex-shrink: 1; min-width: 0; }
+  .leva-btn { flex-wrap: wrap; }
 }
+/* 14/12, Diego: em janela bem estreita (ou com zoom) o Responder/Mover pra sumiam pela direita sem barra.
+   Agora a lista guarda uma largura mínima e ganha barra pra arrastar pro lado, bem visível. */
+#lista { overflow-x: auto; }
+.grupo { min-width: 670px; }
+#lista::-webkit-scrollbar { height: 12px; }
+#lista::-webkit-scrollbar-track { background: rgba(255,255,255,.04); }
+#lista::-webkit-scrollbar-thumb { background: #4a4a6a; border-radius: 6px; }
+#lista::-webkit-scrollbar-thumb:hover { background: var(--accent); }
