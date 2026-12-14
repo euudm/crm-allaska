@@ -736,3 +736,31 @@ body {
   .linha { grid-template-columns: minmax(150px, 1fr) minmax(160px, 1.4fr) 64px auto; }
   .l-prox { display: none; }
 }
+
+/* 14/12: tela estreita (janela dividida ao lado do VS Code). Antes o título quebrava uma palavra por linha,
+   os botões do topo e a aba Festa saíam da tela e o status do Kaptar ficava espremido numa coluninha. */
+.topbar-left h1 { white-space: nowrap; }
+.ramo-aba { white-space: nowrap; }
+@media (max-width: 1280px) {
+  #top-bar { flex-wrap: wrap; gap: 10px 16px; padding: 12px 18px; }
+  .topbar-right { flex: 1 1 420px; justify-content: flex-end; flex-wrap: wrap; }
+  .topbar-right .search-wrap { flex: 1 1 160px; max-width: 280px; }
+  .topbar-right #search { width: 100%; }
+  .topbar-right .btn-secondary, .topbar-right .btn-primary { white-space: nowrap; }
+
+  #ops { padding: 10px 18px; gap: 10px 14px; }
+  .ramo-abas { flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
+  .ramo-abas::-webkit-scrollbar { display: none; }
+  .ramo-aba { flex: 1 0 auto; justify-content: center; padding: 6px 10px; }
+  .ops-leva, .leva-btn { flex-shrink: 0; }
+  .ops-estado { flex: 1 1 200px; }
+}
+@media (max-width: 1100px) {
+  :root { --sidebar-w: 190px; }
+  .topbar-right { flex: 1 1 100%; flex-wrap: nowrap; }
+  .topbar-right .search-wrap { max-width: none; }
+}
+@media (max-width: 860px) {
+  .ops-acoes { flex: 1 1 100%; }
+  .ops-acoes > button { flex: 1; }
+}
