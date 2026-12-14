@@ -19,7 +19,7 @@ const ESCALA = {
   nao_informada: ['escala não informada', 'esem', 'O anúncio não diz a escala'],
 };
 const ETQ_RUIM = /pede|sênior|carro|temporário|fora|afirmativa|PJ \(|degrau/;
-const ETQ_BOA = /perto|remoto|híbrido|CLT/;
+const ETQ_BOA = /perto|remoto|híbrido|CLT|sem experiência|administrativo/;
 
 let estado = { vagas: [] };
 let aba = 'novas';
@@ -62,8 +62,12 @@ function filtradas() {
   const q = $('#vg-busca').value.trim().toLowerCase();
   const so5x2 = $('#f-5x2').checked;
   const perto = $('#f-perto').checked;
+  const area = $('#f-area').value;
+  const semExp = $('#f-semexp').checked;
   return estado.vagas.filter((v) => {
     if (!ABAS[aba].includes(v.status)) return false;
+    if (area && v.area !== area) return false;
+    if (semExp && !(v.etiquetas || []).includes('aceita sem experiência')) return false;
     if (so5x2 && v.escala !== '5x2') return false;
     if (perto && !(v.etiquetas || []).some((e) => /perto|remoto/.test(e))) return false;
     if (q && !`${v.titulo} ${v.empresa} ${v.cidade}`.toLowerCase().includes(q)) return false;
@@ -398,7 +402,7 @@ $('#vg-abas').addEventListener('click', (ev) => {
   document.querySelectorAll('#vg-abas > button').forEach((x) => x.classList.toggle('ativa', x === b));
   desenhar();
 });
-['#vg-busca', '#f-5x2', '#f-perto', '#f-ordem'].forEach((s) => $(s).addEventListener('input', desenhar));
+['#vg-busca', '#f-5x2', '#f-perto', '#f-ordem', '#f-area', '#f-semexp'].forEach((s) => $(s).addEventListener('input', desenhar));
 
 $('#vg-robo-todas').addEventListener('click', async () => {
   const lista = ordenar(paraORobo());

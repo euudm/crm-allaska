@@ -34,6 +34,13 @@
     <button data-aba="processo">Em processo <b id="n-processo">0</b></button>
     <button data-aba="encerradas">Encerradas <b id="n-encerradas">0</b></button>
     <div class="vg-filtros">
+      <select id="f-area" title="Área">
+        <option value="">Todas as áreas</option>
+        <option value="administrativo">Administrativo</option>
+        <option value="operacoes">Operações e supervisão</option>
+        <option value="ia">Operações + IA</option>
+      </select>
+      <label><input type="checkbox" id="f-semexp"> aceita sem experiência</label>
       <label><input type="checkbox" id="f-5x2"> só 5x2 confirmada</label>
       <label><input type="checkbox" id="f-perto"> perto de casa / remoto</label>
       <select id="f-ordem" title="Ordem">
