@@ -581,6 +581,7 @@ body {
 .tag-ramo.flor { color: #ff8fb8; background: rgba(255,95,162,.15); }
 .tag-ramo.sobr { color: #c9a7ff; background: rgba(160,110,255,.16); }
 .tag-ramo.pous { color: #7fc8ee; background: rgba(80,170,230,.16); }
+.tag-ramo.festa { color: #ffc46b; background: rgba(255,180,60,.16); }
 .ops-leva { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 460px; }
 .ops-leva > span { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .ops-leva { position: relative; flex: 0 1 auto; }
