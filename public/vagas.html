@@ -20,12 +20,16 @@
         <input type="text" id="vg-busca" placeholder="Buscar cargo ou empresa...">
       </div>
       <button class="btn-primary" id="vg-robo-todas" title="Manda pro robô todas as vagas do InfoJobs que estão aparecendo na aba Novas (respeita filtros e busca). Limite de 20 por dia.">Candidatar em todas</button>
+      <button class="btn-primary" id="vg-acompanhar" style="display:none" title="Lê agora a etapa de cada candidatura no InfoJobs (a automática é todo dia depois da busca das 7h). Abre uma janela do Chrome por 1 minuto: não feche.">Verificar agora</button>
       <button class="btn-primary" id="vg-buscar" title="Roda a busca agora (a automática é todo dia às 7h). Abre uma janela do Chrome por alguns minutos pro Indeed.">Buscar agora</button>
     </div>
   </header>
 
+  <div id="vg-novidades" class="vg-novidades hidden"></div>
+
   <nav class="vg-abas" id="vg-abas">
     <button data-aba="novas" class="ativa">Novas <b id="n-novas">0</b></button>
+    <button data-aba="acompanhamento">Acompanhamento <b id="n-acompanhamento">0</b></button>
     <button data-aba="candidatei">Candidatei <b id="n-candidatei">0</b></button>
     <button data-aba="processo">Em processo <b id="n-processo">0</b></button>
     <button data-aba="encerradas">Encerradas <b id="n-encerradas">0</b></button>

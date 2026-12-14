@@ -4,6 +4,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 const ABAS = {
   novas: ['nova'],
+  acompanhamento: [], // aba própria: lista as candidaturas do InfoJobs (desenharAcompanhamento)
   candidatei: ['candidatei'],
   processo: ['retorno', 'entrevista', 'proposta'],
   encerradas: ['nao_passou', 'descartada'],
@@ -102,6 +103,11 @@ function desenharInfo() {
     info.textContent = partes.join(' · ');
   }
   $('#vg-buscar').disabled = !!estado.rodando;
+  const ac = estado.acompanhamento || {};
+  const btA = $('#vg-acompanhar');
+  btA.style.display = aba === 'acompanhamento' ? '' : 'none';
+  btA.disabled = !!ac.rodando;
+  btA.textContent = ac.rodando ? 'Verificando...' : 'Verificar agora';
   const n = paraORobo().length;
   const bt = $('#vg-robo-todas');
   bt.textContent = n ? `Candidatar em todas (${n})` : 'Candidatar em todas';
@@ -170,6 +176,7 @@ function cardHTML(v) {
       </select>
       <button data-acao="abrir-so">Abrir vaga</button>
       <span class="vg-status-em">${esc(NOME_STATUS[v.status])} em ${dataBR(v.statusEm, true)}</span>
+      ${v.infojobs ? `<span class="vg-ij" title="Etapa da candidatura no InfoJobs (aba Acompanhamento)">InfoJobs: ${esc(v.infojobs.nome)}</span>` : ''}
       ${avisoRobo}`;
   }
   return `
@@ -205,9 +212,74 @@ function cardHTML(v) {
   </article>`;
 }
 
+// ── Acompanhamento (etapas das candidaturas no InfoJobs) ──────────────
+const ORDEM_ETAPAS = ['enviada', 'em_analise', 'selecionada', 'finalista'];
+const NOVIDADE_BOA = ['em_analise', 'selecionada', 'finalista'];
+
+function acompHTML(a) {
+  const nEtapas = estado.acompanhamento.etapas || {};
+  const idx = ORDEM_ETAPAS.indexOf(a.etapa);
+  const pastaData = (i) => (a.pastas || [])[i]?.data || '';
+  const etapas = ORDEM_ETAPAS.map((e, i) => {
+    const cls = a.encerrada ? (i === 0 ? 'feita' : '') : i < idx ? 'feita' : i === idx ? 'atual' : '';
+    return `<div class="vg-etapa ${cls}">${esc(nEtapas[e]?.nome || e)}${pastaData(i) ? `<small>${esc(pastaData(i))}</small>` : ''}</div>`;
+  }).join('');
+  const novidade = (estado.acompanhamento.novidades || []).some((x) => x.id === a.id);
+  return `
+  <article class="vg-acomp ${a.encerrada ? 'encerrada' : ''} ${novidade ? 'mudou' : ''}">
+    <div>
+      <a class="vg-cargo" href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.titulo)}</a>
+      <div class="vg-acomp-sub">${esc(a.empresa)}${a.salarioTexto ? ' · ' + esc(a.salarioTexto) : ''}${a.mudouEm ? ' · etapa vista desde ' + dataBR(a.mudouEm) : ''}</div>
+    </div>
+    <span class="vg-status-em">${a.statusCRM ? 'no CRM: ' + esc(NOME_STATUS[a.statusCRM] || a.statusCRM) : 'fora do radar'}</span>
+    <div class="vg-etapas">${etapas}</div>
+    ${a.encerrada ? `<div class="vg-fim">${esc(a.nomeEtapa)}</div>` : ''}
+  </article>`;
+}
+
+function desenharAcompanhamento() {
+  const ac = estado.acompanhamento || {};
+  const q = $('#vg-busca').value.trim().toLowerCase();
+  const itens = (ac.itens || []).filter((a) => !q || `${a.titulo} ${a.empresa}`.toLowerCase().includes(q));
+  let topo;
+  if (ac.rodando) topo = `<div class="vg-acomp-topo">Verificando no InfoJobs agora (janela do Chrome aberta: não feche)...</div>`;
+  else if (ac.erro && (!ac.verificadoEm || ac.erro.em > ac.verificadoEm)) topo = `<div class="vg-acomp-topo erro">Última verificação falhou (${dataBR(ac.erro.em, true)}): ${esc(ac.erro.msg)}</div>`;
+  else topo = `<div class="vg-acomp-topo">${ac.verificadoEm ? `Verificado no InfoJobs em ${dataBR(ac.verificadoEm, true)} · confere sozinho todo dia depois da busca das 7h` : 'Ainda não verificado: clique em "Verificar agora".'}</div>`;
+  const ativas = itens.filter((a) => !a.encerrada);
+  const fim = itens.filter((a) => a.encerrada);
+  $('#vg-lista').innerHTML = topo
+    + (ativas.length ? `<div class="vg-grupo">Em andamento · ${ativas.length}</div>${ativas.map(acompHTML).join('')}` : '')
+    + (fim.length ? `<div class="vg-grupo">Encerradas · ${fim.length}</div>${fim.map(acompHTML).join('')}` : '')
+    + (itens.length ? '' : '<div class="vg-vazio">Nenhuma candidatura do InfoJobs lida ainda.</div>')
+    + '<div class="vg-acomp-topo" style="margin-top:8px">Só o InfoJobs aparece aqui. Retorno de verdade costuma vir por ligação, WhatsApp ou e-mail: anote no card da vaga.</div>';
+}
+
+function desenharNovidades() {
+  const ac = estado.acompanhamento || {};
+  const nov = ac.novidades || [];
+  const el = $('#vg-novidades');
+  const btAba = document.querySelector('#vg-abas button[data-aba="acompanhamento"]');
+  btAba.classList.toggle('tem-novidade', nov.length > 0);
+  document.title = nov.length ? `(${nov.length}) Vagas | ALLASKA CRM` : 'Vagas | ALLASKA CRM';
+  if (!nov.length) { el.classList.add('hidden'); return; }
+  const nomes = ac.etapas || {};
+  const boa = nov.some((x) => NOVIDADE_BOA.includes(x.para));
+  el.classList.toggle('ruim', !boa);
+  el.classList.remove('hidden');
+  el.innerHTML = `
+    <div>
+      <strong>${boa ? 'Processo andou!' : 'Atualização nas suas candidaturas'}</strong>
+      <ul>${nov.slice(-8).reverse().map((x) => `<li><b>${esc(x.empresa)}</b> · ${esc(x.titulo)}: ${esc(nomes[x.de]?.nome || x.de)} → <span class="${NOVIDADE_BOA.includes(x.para) ? 'bom' : 'fim'}">${esc(nomes[x.para]?.nome || x.para)}</span> <span class="vg-info">${dataBR(x.em, true)}</span></li>`).join('')}</ul>
+    </div>
+    <button id="vg-novidades-ok" title="Some com o aviso (a etapa continua na aba Acompanhamento)">Ok, vi</button>`;
+}
+
 function desenhar() {
   desenharInfo();
+  desenharNovidades();
   for (const [a, sts] of Object.entries(ABAS)) $('#n-' + a).textContent = estado.vagas.filter((v) => sts.includes(v.status)).length;
+  $('#n-acompanhamento').textContent = (estado.acompanhamento?.itens || []).filter((a) => !a.encerrada).length;
+  if (aba === 'acompanhamento') return desenharAcompanhamento();
   const lista = ordenar(filtradas());
   const el = $('#vg-lista');
   if (!lista.length) {
@@ -348,6 +420,27 @@ $('#vg-robo-todas').addEventListener('click', async () => {
   } catch (e) { toast('Não comecei: ' + e.message); $('#vg-robo-todas').disabled = false; }
 });
 
+$('#vg-acompanhar').addEventListener('click', async () => {
+  $('#vg-acompanhar').disabled = true;
+  try {
+    const r = await fetch('/api/vagas/acompanhar', { method: 'POST' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    estado.acompanhamento = { ...(estado.acompanhamento || {}), rodando: new Date().toISOString() };
+    desenhar();
+    toast('Verificando: vai abrir o Chrome por 1 minuto. Não feche.');
+  } catch (e) { toast('Não comecei: ' + e.message); $('#vg-acompanhar').disabled = false; }
+});
+
+document.addEventListener('click', async (ev) => {
+  if (ev.target.id !== 'vg-novidades-ok') return;
+  try {
+    await fetch('/api/vagas/novidades/vistas', { method: 'POST' });
+    if (estado.acompanhamento) estado.acompanhamento.novidades = [];
+    desenhar();
+  } catch (e) { toast('Erro: ' + e.message); }
+});
+
 $('#vg-buscar').addEventListener('click', async () => {
   $('#vg-buscar').disabled = true;
   try {
@@ -367,7 +460,7 @@ let mexeuPerguntasEm = 0;
 setInterval(() => {
   if (document.activeElement?.tagName === 'TEXTAREA') return;
   if (Date.now() - mexeuPerguntasEm < 180000) return;
-  if (estado.rodando || estado.robo?.rodando || Date.now() % 300000 < 20000) carregar();
+  if (estado.rodando || estado.robo?.rodando || estado.acompanhamento?.rodando || Date.now() % 300000 < 20000) carregar();
 }, 20000);
 
 carregar();

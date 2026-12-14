@@ -379,6 +379,20 @@ app.post('/api/vagas/buscar', async (req, res) => {
     res.json(r);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+// Aba Acompanhamento: "Verificar agora" lê as etapas das candidaturas no InfoJobs (radar-vagas/acompanhar-infojobs.mjs).
+app.post('/api/vagas/acompanhar', async (req, res) => {
+  try {
+    const r = (await painelVagas()).acompanharAgora();
+    if (!r.ok) return res.status(409).json({ error: r.motivo });
+    console.log(`[VAGAS] ${new Date().toLocaleString('pt-BR')} acompanhamento disparado pelo CRM`);
+    res.json(r);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+// "Ok, vi" no aviso de vaga que mudou de etapa.
+app.post('/api/vagas/novidades/vistas', async (req, res) => {
+  try { res.json(await (await painelVagas()).novidadesVistas()); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
 
 const TOOL_BATS = {
   prospeccao:    'C:\\Users\\diego\\OneDrive\\Desktop\\ALLASKA\\ALLASKA-Sistemas\\sistemas\\prospeccao\\iniciar.bat',
