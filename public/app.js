@@ -371,6 +371,7 @@ function escolherResposta(id) {
   $('resp-audio-grupo').classList.toggle('hidden', !o.audio);
   $('resp-audio').checked = !!o.audio;
   $('resp-audio-nome').textContent = o.audio ? `(${o.audio})` : '';
+  $('resp-texto').placeholder = o.audio && !o.texto ? 'Sem texto: vai só o áudio. Se escrever algo aqui, sai antes do áudio.' : '';
   if (respCard) respCard._linkNoTexto = link;
   $('resp-erro').textContent = '';
 }
