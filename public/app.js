@@ -367,6 +367,10 @@ function escolherResposta(id) {
   $('resp-antes').value = o.antes || '';
   const link = $('resp-link').value.trim() || '{link}';
   $('resp-texto').value = o.texto.replace(/\{link\}/g, link);
+  // 15/12: resposta com áudio do Diego (ramo festa): caixinha marcada, o áudio sai depois do texto.
+  $('resp-audio-grupo').classList.toggle('hidden', !o.audio);
+  $('resp-audio').checked = !!o.audio;
+  $('resp-audio-nome').textContent = o.audio ? `(${o.audio})` : '';
   if (respCard) respCard._linkNoTexto = link;
   $('resp-erro').textContent = '';
 }
@@ -415,6 +419,8 @@ function fecharResposta() {
 async function enviarResposta(segurar = false) {
   const antesVisivel = !$('resp-antes-grupo').classList.contains('hidden');
   const mensagens = [antesVisivel ? $('resp-antes').value : '', $('resp-texto').value].map(s => s.trim()).filter(Boolean);
+  const opc = respOpcoes.find(x => x.id === respEscolhida);
+  if (opc && opc.audio && $('resp-audio').checked) mensagens.push(`[[audio:${opc.audio}]]`);
   if (!mensagens.length) { $('resp-erro').textContent = 'Escreva alguma coisa antes de enviar.'; return; }
   if (mensagens.some(m => m.includes('{link}'))) { $('resp-erro').textContent = 'Falta o link do site: cole no campo "Link do site".'; return; }
   // Link novo digitado aqui: fica salvo no card (aparece o "Ver site").
@@ -425,7 +431,7 @@ async function enviarResposta(segurar = false) {
   const btn = $(segurar ? 'resp-fila' : 'resp-enviar');
   const outro = $(segurar ? 'resp-enviar' : 'resp-fila');
   btn.disabled = true; outro.disabled = true; btn.dataset.enviando = '1';
-  btn.textContent = segurar ? 'Guardando...' : (mensagens.length > 1 ? 'Enviando as 2 mensagens...' : 'Enviando...');
+  btn.textContent = segurar ? 'Guardando...' : (mensagens.some(m => m.startsWith('[[audio:')) ? 'Enviando mensagem e áudio...' : mensagens.length > 1 ? 'Enviando as 2 mensagens...' : 'Enviando...');
   $('resp-erro').textContent = '';
   let r;
   try { r = await api('POST', '/api/prospector/enviar', { tel: respTel, mensagens, segurar }); }

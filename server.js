@@ -148,7 +148,7 @@ app.get('/api/prospector/fila', async (req, res) => {
     try { c = JSON.parse(fs.readFileSync(ARQ_CAMPANHA, 'utf8').replace(/^﻿/, '')); } catch {}
     const faltam = (c.alvos || []).filter(a => a.estado === 'espera').length;
     res.json({ fila: m.filaManual().map((x, i) => ({ pos: i + 1, tel: x.tel, quando: x.quando, tentativas: x.tentativas || 0, ultimoErro: x.ultimoErro || '',
-        segurada: !!x.segurada, texto: (x.mensagens || []).join(' / ') })),
+        segurada: !!x.segurada, texto: semMarcaAudio((x.mensagens || []).join(' / ')) })),
       enviando: m.enviandoAgora(), kaptarDisparando: m.kaptarDisparando(), faltamNaLeva: faltam });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -202,12 +202,15 @@ app.get('/api/prospector/ja-abordados', (req, res) => {
   res.json(out);
 });
 
+// "[[audio:festa]]" (marcador do áudio do Diego, 15/12) aparece como "(áudio festa)" na tela.
+const semMarcaAudio = (m) => String(m).replace(/\[\[audio:([\w-]+)\]\]/g, '(áudio $1)');
+
 /** Atualiza o card depois de um envio (mensagens) ou só o aviso (mensagens = null). */
 function marcarCardEnviado(tel, mensagens, aviso) {
   const data = load();
   const card = data.cards.find(c => c.id === `zap-${tel}`);
   if (!card) return;
-  if (mensagens) Object.assign(card, { previa: mensagens[mensagens.length - 1], quemFalouPorUltimo: 'nos' });
+  if (mensagens) Object.assign(card, { previa: semMarcaAudio(mensagens[mensagens.length - 1]), quemFalouPorUltimo: 'nos' });
   card.aviso = aviso;
   save(data);
 }
