@@ -23,6 +23,9 @@ const ETQ_BOA = /perto|remoto|híbrido|CLT|sem experiência|administrativo/;
 
 let estado = { vagas: [] };
 let aba = 'novas';
+// 15/12: abas por site (Todos / InfoJobs / Indeed), por cima das abas de etapa. Fica salva.
+let site = (() => { try { return localStorage.getItem('vgSite') || ''; } catch { return ''; } })();
+const doSite = (v) => !site || v.fonte === site;
 const abertas = new Set();
 
 function toast(msg) {
@@ -66,6 +69,7 @@ function filtradas() {
   const semExp = $('#f-semexp').checked;
   return estado.vagas.filter((v) => {
     if (!ABAS[aba].includes(v.status)) return false;
+    if (!doSite(v)) return false;
     if (area && v.area !== area) return false;
     if (semExp && !(v.etiquetas || []).includes('aceita sem experiência')) return false;
     if (so5x2 && v.escala !== '5x2') return false;
@@ -281,7 +285,13 @@ function desenharNovidades() {
 function desenhar() {
   desenharInfo();
   desenharNovidades();
-  for (const [a, sts] of Object.entries(ABAS)) $('#n-' + a).textContent = estado.vagas.filter((v) => sts.includes(v.status)).length;
+  for (const [a, sts] of Object.entries(ABAS)) $('#n-' + a).textContent = estado.vagas.filter((v) => sts.includes(v.status) && doSite(v)).length;
+  // Número de cada site = quantas vagas ele tem na aba de etapa aberta (no Acompanhamento, as novas).
+  const stsSite = ABAS[aba].length ? ABAS[aba] : ABAS.novas;
+  const naAba = estado.vagas.filter((v) => stsSite.includes(v.status));
+  $('#s-todos').textContent = naAba.length;
+  for (const s of ['InfoJobs', 'Indeed']) $('#s-' + s).textContent = naAba.filter((v) => v.fonte === s).length;
+  document.querySelectorAll('#vg-sites > button').forEach((x) => x.classList.toggle('ativa', x.dataset.site === site));
   $('#n-acompanhamento').textContent = (estado.acompanhamento?.itens || []).filter((a) => !a.encerrada).length;
   if (aba === 'acompanhamento') return desenharAcompanhamento();
   const lista = ordenar(filtradas());
@@ -400,6 +410,13 @@ $('#vg-abas').addEventListener('click', (ev) => {
   if (!b) return;
   aba = b.dataset.aba;
   document.querySelectorAll('#vg-abas > button').forEach((x) => x.classList.toggle('ativa', x === b));
+  desenhar();
+});
+$('#vg-sites').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-site]');
+  if (!b) return;
+  site = b.dataset.site;
+  try { localStorage.setItem('vgSite', site); } catch {}
   desenhar();
 });
 ['#vg-busca', '#f-5x2', '#f-perto', '#f-ordem', '#f-area', '#f-semexp'].forEach((s) => $(s).addEventListener('input', desenhar));
